@@ -9,6 +9,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.tts.TextToSpeech;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -23,7 +24,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.*;
 
-/** Dashboard profesional con 3 pestanas, cuadriculas 2x2 y motor de audio 100% solo italiano. */
+/** Dashboard profesional organizado: Selector de Idiomas aparte, Plan de Estudios (8 modulos + personalizado) e IA Libre Multiuso. */
 public final class ImparaSuperApp {
   static final int INK = 0xFFFFFFFF;
   static final int STROKE_SUBTLE = 0x26FFFFFF;
@@ -45,10 +46,42 @@ public final class ImparaSuperApp {
   private static final String LEVEL_KEY = "impara_level_v1";
   private static final String THEME_KEY = "impara_theme_v1";
   private static final String DAILY_DONE_KEY = "impara_daily_done_v1";
+  private static final String FREE_CHAT_KEY = "impara_free_ai_chat_v1";
+  private static final String FREE_MODE_KEY = "impara_free_ai_mode_v1";
+  private static final String ACTIVE_LANG_KEY = "impara_free_ai_lang_v1";
+  private static final String PLAN_DONE_PREFIX = "impara_plan_done_v1_";
+  private static final String CUSTOM_PLAN_KEY = "impara_custom_plan_v1";
+
+  private static final String[] FREE_MODES = {"Libre", "Cursos", "Barco", "Idiomas"};
+  private static final String[] LANG_CODES = {"ES", "IT", "EN", "FR", "PT", "DE"};
+  private static final String[] LANG_NAMES = {
+    "Español", "Italiano", "Inglés", "Francés", "Portugués", "Alemán"
+  };
+  private static final String[] LANG_DESCS = {
+    "Asistente general libre, cursos y trabajo a bordo",
+    "Voz offline de Sofía, verbos, shadowing y conversación",
+    "Ideal para cruceros, trabajo internacional y viajes",
+    "Hospitalidad, turismo y conversación cotidiana",
+    "Comunicación diaria, Brasil/Portugal y viajes",
+    "Vocabulario práctico, trabajo y estructura básica"
+  };
+
+  private static final String[][] STUDY_MODULES = {
+    {"1. Saludos y presentaciones", "Presentarte, saludar con naturalidad y fórmulas de cortesía"},
+    {"2. Trabajo a bordo y rutina", "Vocabulario práctico de turnos, tareas, equipo y comunicación diaria"},
+    {"3. Números, horas y fechas", "Decir la hora, precios, horarios de guardia y calendarios"},
+    {"4. Verbos esenciales y presente", "Armar frases reales con los 20 verbos más usados"},
+    {"5. Restaurante, hotel y viajes", "Pedir comida, dar indicaciones y resolver situaciones de viaje"},
+    {"6. Pasado y futuro práctico", "Contar qué hiciste hoy y explicar planes o próximos pasos"},
+    {"7. Situaciones profesionales", "Resolver problemas, atender personas y hablar con seguridad"},
+    {"8. Fluidez, modismos y examen", "Expresiones reales del día a día y evaluación práctica"}
+  };
 
   private static final Handler MAIN_UI = new Handler(Looper.getMainLooper());
   private static final ExecutorService TTS_PREP = Executors.newSingleThreadExecutor();
   private static volatile long lastSpeakMs = 0L;
+  private static TextToSpeech multiTts;
+  private static boolean multiTtsReady = false;
 
   private static final Pattern PAREN_PATTERN = Pattern.compile("\\([^()]*\\)");
   private static final Pattern PUNCT_PATTERN = Pattern.compile("[.,;:!?\"'()\\[\\]«»]");
@@ -163,7 +196,32 @@ public final class ImparaSuperApp {
   static int accent(MainActivity a) { return palette(a)[3]; }
   static int muted(MainActivity a) { return palette(a)[4]; }
 
-  /** Inserta un boton flotante elegante '✦ Estudio' sin tocar la barra de mensajes ni microfono. */
+  private static int getActiveLang(MainActivity a) {
+    int idx = (a != null && a.prefs != null) ? a.prefs.getInt(ACTIVE_LANG_KEY, 1) : 1;
+    if (idx < 0 || idx >= LANG_CODES.length) idx = 1;
+    return idx;
+  }
+
+  private static void setActiveLang(MainActivity a, int idx) {
+    if (a == null || a.prefs == null) return;
+    int safe = Math.max(0, Math.min(idx, LANG_CODES.length - 1));
+    a.prefs.edit().putInt(ACTIVE_LANG_KEY, safe).apply();
+    refreshLangFabBadge(a);
+  }
+
+  private static void refreshLangFabBadge(MainActivity a) {
+    try {
+      if (a == null) return;
+      View contentView = a.findViewById(android.R.id.content);
+      if (contentView == null) return;
+      View tv = contentView.findViewWithTag("impara_lang_pill_tv");
+      if (tv instanceof TextView) {
+        ((TextView) tv).setText(LANG_CODES[getActiveLang(a)]);
+      }
+    } catch (Throwable ignored) {}
+  }
+
+  /** Barra flotante organizada: [✦ IA Libre] [🌐 IT] [Plan / Estudio] sin tapar microfono ni enviar. */
   public static void attachStudioFab(MainActivity a) {
     try {
       if (a == null) return;
@@ -173,38 +231,611 @@ public final class ImparaSuperApp {
       View existing = content.findViewWithTag("impara_studio_fab");
       if (existing != null) {
         existing.setVisibility(a.page == 1 ? View.VISIBLE : View.GONE);
+        refreshLangFabBadge(a);
         return;
       }
 
+      LinearLayout bar = new LinearLayout(a);
+      bar.setTag("impara_studio_fab");
+      bar.setOrientation(LinearLayout.HORIZONTAL);
+      bar.setGravity(Gravity.CENTER_VERTICAL);
+
+      // 1. Boton IA Libre
+      LinearLayout freeBtn = new LinearLayout(a);
+      freeBtn.setOrientation(LinearLayout.HORIZONTAL);
+      freeBtn.setGravity(Gravity.CENTER_VERTICAL);
+      freeBtn.setPadding(a.dp(11), a.dp(7), a.dp(12), a.dp(7));
+      freeBtn.setBackground(roundBg(a, accent(a), 0, 999));
+      freeBtn.setElevation(a.dp(6));
+      freeBtn.setClickable(true);
+      freeBtn.setFocusable(true);
+      freeBtn.setOnClickListener(v -> openFreeAiHub(a));
+
+      TextView fLbl = new TextView(a);
+      fLbl.setText("✦ IA Libre");
+      fLbl.setTextColor(0xFF0A1422);
+      fLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+      fLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+      freeBtn.addView(fLbl);
+
+      LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-2, -2);
+      fLp.setMarginEnd(a.dp(6));
+      bar.addView(freeBtn, fLp);
+
+      // 2. Boton Selector de Idiomas aparte
+      LinearLayout langBtn = new LinearLayout(a);
+      langBtn.setOrientation(LinearLayout.HORIZONTAL);
+      langBtn.setGravity(Gravity.CENTER_VERTICAL);
+      langBtn.setPadding(a.dp(10), a.dp(7), a.dp(10), a.dp(7));
+      langBtn.setBackground(roundBg(a, 0xE8132640, STROKE_SUBTLE, 999));
+      langBtn.setElevation(a.dp(6));
+      langBtn.setClickable(true);
+      langBtn.setFocusable(true);
+      langBtn.setOnClickListener(v -> openLanguageSelector(a, null));
+
+      TextView gIcon = new TextView(a);
+      gIcon.setText("🌐 ");
+      gIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+      langBtn.addView(gIcon);
+
+      TextView lLbl = new TextView(a);
+      lLbl.setTag("impara_lang_pill_tv");
+      lLbl.setText(LANG_CODES[getActiveLang(a)]);
+      lLbl.setTextColor(INK);
+      lLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+      lLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+      langBtn.addView(lLbl);
+
+      LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(-2, -2);
+      lLp.setMarginEnd(a.dp(6));
+      bar.addView(langBtn, lLp);
+
+      // 3. Boton Plan y Estudio
       LinearLayout fab = new LinearLayout(a);
-      fab.setTag("impara_studio_fab");
       fab.setOrientation(LinearLayout.HORIZONTAL);
       fab.setGravity(Gravity.CENTER_VERTICAL);
-      fab.setPadding(a.dp(12), a.dp(8), a.dp(13), a.dp(8));
+      fab.setPadding(a.dp(11), a.dp(7), a.dp(12), a.dp(7));
       fab.setBackground(roundBg(a, 0xE8132640, accent(a), 999));
       fab.setElevation(a.dp(6));
       fab.setClickable(true);
       fab.setFocusable(true);
       fab.setOnClickListener(v -> openHub(a, ""));
 
-      TextView icon = new TextView(a);
-      icon.setText("✦");
-      icon.setTextColor(accent(a));
-      icon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-      icon.setPadding(0, 0, a.dp(5), 0);
-      fab.addView(icon);
-
       TextView label = new TextView(a);
-      label.setText("Estudio");
+      label.setText("Plan · Estudio");
       label.setTextColor(INK);
-      label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+      label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
       label.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
       fab.addView(label);
 
+      bar.addView(fab, new LinearLayout.LayoutParams(-2, -2));
+
       FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-      lp.setMargins(0, 0, a.dp(12), a.dp(158));
-      content.addView(fab, lp);
+      lp.setMargins(0, 0, a.dp(10), a.dp(158));
+      content.addView(bar, lp);
     } catch (Throwable ignored) {}
+  }
+
+  /** Apartado dedicado e independiente para seleccionar idioma de trabajo y estudio. */
+  public static void openLanguageSelector(MainActivity a, Runnable onSelected) {
+    safeRun(a, () -> {
+      int cur = getActiveLang(a);
+      ScrollView scroll = new ScrollView(a);
+      scroll.setVerticalScrollBarEnabled(false);
+      LinearLayout root = dialogHeader(a, "SELECTOR DE IDIOMAS", "Elige tu idioma activo");
+
+      TextView note = new TextView(a);
+      note.setText("Este idioma se aplicará en tu Plan de Estudios, en Sofía IA Libre y en la reproducción de voz.");
+      note.setTextColor(muted(a));
+      note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+      note.setPadding(0, 0, 0, a.dp(10));
+      root.addView(note);
+
+      final AlertDialog[] holder = new AlertDialog[1];
+      for (int i = 0; i < LANG_CODES.length; i++) {
+        final int idx = i;
+        boolean selected = (i == cur);
+        String title = LANG_NAMES[i] + (selected ? "  ✓ Activo" : "");
+        View row = buildOptionRow(a, LANG_CODES[i], title, LANG_DESCS[i], () -> {
+          setActiveLang(a, idx);
+          if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
+          a.toast("Idioma activo: " + LANG_NAMES[idx]);
+          if (onSelected != null) onSelected.run();
+        });
+        if (selected) {
+          row.setBackground(roundBg(a, bgBadge(a), accent(a), 14));
+        }
+        root.addView(row, rowGap(a, 7));
+      }
+
+      scroll.addView(root);
+      AlertDialog d = new AlertDialog.Builder(a).setNegativeButton("Cerrar", null).create();
+      holder[0] = d;
+      styleDialogWindow(a, d, scroll);
+    });
+  }
+
+  private static Locale localeForLang(int langIdx) {
+    switch (langIdx) {
+      case 1: return Locale.ITALIAN;
+      case 2: return Locale.US;
+      case 3: return Locale.FRENCH;
+      case 4: return new Locale("pt", "BR");
+      case 5: return Locale.GERMAN;
+      default: return new Locale("es", "ES");
+    }
+  }
+
+  public static void speakInLanguage(MainActivity a, String text, int langIdx) {
+    try {
+      if (a == null || TextUtils.isEmpty(text)) return;
+      String clean = EMOJI_PATTERN.matcher(text).replaceAll("").trim();
+      if (clean.isEmpty()) return;
+      if (langIdx == 1) {
+        a.speak(clean, 0, 0.95f);
+        return;
+      }
+      final Locale loc = localeForLang(langIdx);
+      if (multiTts == null) {
+        multiTts = new TextToSpeech(a.getApplicationContext(), status -> {
+          multiTtsReady = (status == TextToSpeech.SUCCESS);
+          if (multiTtsReady) {
+            try {
+              multiTts.setLanguage(loc);
+              multiTts.setSpeechRate(0.95f);
+              multiTts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "impara-free-" + System.currentTimeMillis());
+            } catch (Throwable ignored) {}
+          } else {
+            MAIN_UI.post(() -> a.toast("Voz del sistema no disponible para " + LANG_NAMES[langIdx]));
+          }
+        });
+      } else if (multiTtsReady) {
+        multiTts.stop();
+        multiTts.setLanguage(loc);
+        multiTts.setSpeechRate(0.95f);
+        multiTts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "impara-free-" + System.currentTimeMillis());
+      }
+    } catch (Throwable ignored) {}
+  }
+
+  private static String buildFreeSystemPrompt(int modeIdx, int langIdx, String level) {
+    String langName = LANG_NAMES[Math.max(0, Math.min(langIdx, LANG_NAMES.length - 1))];
+    String base = "Eres Sofía, una asistente de inteligencia artificial general, avanzada, versátil y completamente libre. "
+      + "NO te limites a ser profesora de italiano: obedece directamente cualquier instrucción o tarea que te pida el usuario "
+      + "(cursos completos, planes de estudio, trabajo a bordo de barcos, redacción, traducciones, resúmenes, cálculos, programación o cualquier idioma). "
+      + "Sé clara, práctica, ordenada y completa. Nivel del usuario: " + level + ". ";
+    String modeSpec;
+    switch (modeIdx) {
+      case 1:
+        modeSpec = "MODO CURSOS Y PLAN DE ESTUDIOS: Entrega lecciones estructuradas paso a paso con objetivo, "
+          + "explicación clara en español, vocabulario/ejemplos reales y ejercicios prácticos. ";
+        break;
+      case 2:
+        modeSpec = "MODO BARCO Y TRABAJO: El usuario está trabajando a bordo de un barco. Ayúdale de forma directa y práctica "
+          + "con tareas operativas, mensajes profesionales, traducciones marítimas/técnicas, listas de verificación y soluciones rápidas. ";
+        break;
+      case 3:
+        modeSpec = "MODO IDIOMAS: Enseña, traduce o practica " + langName + " con explicaciones claras en español, "
+          + "pronunciación aproximada y ejemplos útiles de la vida real. ";
+        break;
+      default:
+        modeSpec = "MODO LIBRE TOTAL: Actúa como una IA asistente normal y responde exactamente lo que el usuario pida. ";
+        break;
+    }
+    String langRule = (langIdx == 0)
+      ? "Responde en español claro (salvo que el usuario pida otro idioma)."
+      : "Idioma activo seleccionado: " + langName + ". Usa " + langName + " en los ejemplos/práctica con explicaciones claras en español.";
+    return base + modeSpec + langRule;
+  }
+
+  public static void openFreeAiHub(MainActivity a) {
+    openFreeAiHub(a, null, -1);
+  }
+
+  public static void openFreeAiHub(MainActivity a, String autoPrompt, int forcedMode) {
+    Runnable launch = () -> safeRun(a, () -> openFreeAiInternal(a, autoPrompt, forcedMode));
+    if (a != null && a.root != null) a.root.post(launch);
+    else launch.run();
+  }
+
+  private static void openFreeAiInternal(MainActivity a, String autoPrompt, int forcedMode) {
+    final int[] modeIdx = {
+      forcedMode >= 0 ? forcedMode : (a.prefs != null ? a.prefs.getInt(FREE_MODE_KEY, 0) : 0)
+    };
+    if (modeIdx[0] < 0 || modeIdx[0] >= FREE_MODES.length) modeIdx[0] = 0;
+
+    LinearLayout outer = new LinearLayout(a);
+    outer.setOrientation(LinearLayout.VERTICAL);
+
+    // Cabecera con boton rapido de idioma aparte
+    LinearLayout topRow = new LinearLayout(a);
+    topRow.setOrientation(LinearLayout.HORIZONTAL);
+    topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+    LinearLayout titleCol = dialogHeader(a, "SOFÍA IA · GEMMA LOCAL OFFLINE", "Asistente Libre Multiuso");
+    topRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+    final TextView langChip = chipBtn(a, "🌐 " + LANG_CODES[getActiveLang(a)], false, () -> {});
+    topRow.addView(langChip, new LinearLayout.LayoutParams(-2, -2));
+    outer.addView(topRow);
+
+    langChip.setOnClickListener(v -> openLanguageSelector(a, () -> {
+      langChip.setText("🌐 " + LANG_CODES[getActiveLang(a)]);
+    }));
+
+    // Barra de modos (Libre / Cursos / Barco / Idiomas)
+    LinearLayout modeBar = new LinearLayout(a);
+    modeBar.setOrientation(LinearLayout.HORIZONTAL);
+    final TextView[] modeBtns = new TextView[FREE_MODES.length];
+    Runnable refreshModes = () -> {
+      for (int i = 0; i < FREE_MODES.length; i++) {
+        boolean on = (i == modeIdx[0]);
+        modeBtns[i].setTextColor(on ? 0xFF0A1422 : muted(a));
+        modeBtns[i].setBackground(roundBg(a, on ? accent(a) : bgCard(a), on ? 0 : STROKE_SUBTLE, 10));
+      }
+    };
+    for (int i = 0; i < FREE_MODES.length; i++) {
+      final int idx = i;
+      TextView b = new TextView(a);
+      b.setText(FREE_MODES[i]);
+      b.setGravity(Gravity.CENTER);
+      b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+      b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+      b.setPadding(a.dp(4), a.dp(6), a.dp(4), a.dp(6));
+      b.setOnClickListener(v -> {
+        modeIdx[0] = idx;
+        if (a.prefs != null) a.prefs.edit().putInt(FREE_MODE_KEY, idx).apply();
+        refreshModes.run();
+      });
+      modeBtns[i] = b;
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+      if (i < FREE_MODES.length - 1) lp.setMarginEnd(a.dp(4));
+      modeBar.addView(b, lp);
+    }
+    refreshModes.run();
+    outer.addView(modeBar, rowGap(a, 8));
+
+    // Zona de conversación persistente
+    final ScrollView chatScroll = new ScrollView(a);
+    chatScroll.setVerticalScrollBarEnabled(true);
+    final LinearLayout chatList = new LinearLayout(a);
+    chatList.setOrientation(LinearLayout.VERTICAL);
+    chatList.setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(6));
+    chatScroll.addView(chatList);
+    outer.addView(chatScroll, new LinearLayout.LayoutParams(-1, a.dp(310)));
+
+    final JSONArray[] historyRef = { loadFreeHistory(a) };
+
+    final Runnable[] renderChat = new Runnable[1];
+    renderChat[0] = () -> {
+      chatList.removeAllViews();
+      if (historyRef[0].length() == 0) {
+        TextView empty = new TextView(a);
+        empty.setText("Sofía está lista en Modo Libre (100% offline).\n\nPuedes pedirle:\n• \"Hazme un curso paso a paso de...\"\n• \"Ayúdame con una tarea o mensaje del barco\"\n• \"Traduce y explícame en " + LANG_NAMES[getActiveLang(a)] + "\"\n• O inicia cualquier módulo desde Plan · Estudio.");
+        empty.setTextColor(muted(a));
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        empty.setLineSpacing(a.dp(3), 1f);
+        empty.setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10));
+        empty.setBackground(roundBg(a, bgCard(a), STROKE_SUBTLE, 14));
+        chatList.addView(empty, rowGap(a, 6));
+      } else {
+        for (int i = 0; i < historyRef[0].length(); i++) {
+          JSONObject m = historyRef[0].optJSONObject(i);
+          if (m == null) continue;
+          boolean isUser = "user".equals(m.optString("r"));
+          String msgText = m.optString("t", "");
+          int msgLang = m.optInt("l", getActiveLang(a));
+
+          LinearLayout card = new LinearLayout(a);
+          card.setOrientation(LinearLayout.VERTICAL);
+          card.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8));
+          card.setBackground(roundBg(a, isUser ? bgBadge(a) : bgCard(a), isUser ? accent(a) : STROKE_SUBTLE, 14));
+
+          TextView who = new TextView(a);
+          who.setText(isUser ? "TÚ" : "SOFÍA · " + LANG_CODES[Math.max(0, Math.min(msgLang, LANG_CODES.length - 1))]);
+          who.setTextColor(accent(a));
+          who.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+          who.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+          card.addView(who);
+
+          TextView body = new TextView(a);
+          body.setText(msgText);
+          body.setTextColor(INK);
+          body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+          body.setLineSpacing(a.dp(2), 1f);
+          body.setTextIsSelectable(true);
+          body.setPadding(0, a.dp(3), 0, isUser ? 0 : a.dp(6));
+          card.addView(body);
+
+          if (!isUser) {
+            LinearLayout act = new LinearLayout(a);
+            act.setOrientation(LinearLayout.HORIZONTAL);
+            act.setGravity(Gravity.END);
+
+            TextView bHear = chipBtn(a, "▶ Oír", false, () -> speakInLanguage(a, msgText, msgLang));
+            LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(-2, -2);
+            l1.setMarginEnd(a.dp(6));
+            act.addView(bHear, l1);
+
+            TextView bCopy = chipBtn(a, "⧉ Copiar", false, () -> {
+              ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
+              if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("Sofía IA", msgText));
+                a.toast("Copiado");
+              }
+            });
+            act.addView(bCopy, new LinearLayout.LayoutParams(-2, -2));
+            card.addView(act);
+          }
+
+          LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-1, -2);
+          cLp.setMargins(isUser ? a.dp(22) : 0, 0, isUser ? 0 : a.dp(10), a.dp(7));
+          chatList.addView(card, cLp);
+        }
+      }
+      chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+    };
+    renderChat[0].run();
+
+    final TextView statusTv = new TextView(a);
+    statusTv.setTextColor(accent(a));
+    statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+    statusTv.setPadding(0, a.dp(4), 0, a.dp(4));
+    statusTv.setVisibility(View.GONE);
+    outer.addView(statusTv);
+
+    LinearLayout inputRow = new LinearLayout(a);
+    inputRow.setOrientation(LinearLayout.HORIZONTAL);
+    inputRow.setGravity(Gravity.CENTER_VERTICAL);
+    inputRow.setPadding(0, a.dp(4), 0, 0);
+
+    final EditText input = styledInput(a, "Pídele lo que quieras a Sofía...", "");
+    input.setMaxLines(4);
+    LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(0, -2, 1f);
+    iLp.setMarginEnd(a.dp(6));
+    inputRow.addView(input, iLp);
+
+    final TextView sendBtn = chipBtn(a, "Enviar", true, () -> {});
+    sendBtn.setPadding(a.dp(13), a.dp(11), a.dp(13), a.dp(11));
+    inputRow.addView(sendBtn, new LinearLayout.LayoutParams(-2, -2));
+    outer.addView(inputRow);
+
+    final Runnable[] sendAction = new Runnable[1];
+    sendAction[0] = () -> {
+      final String prompt = input.getText().toString().trim();
+      if (prompt.isEmpty()) {
+        a.toast("Escribe tu petición");
+        return;
+      }
+      if (a.busy || a.attachmentBusy) {
+        a.toast("Sofía está terminando una tarea");
+        return;
+      }
+      if (!a.engineReady()) {
+        a.requireModel(() -> sendAction[0].run());
+        return;
+      }
+
+      input.setText("");
+      final int curMode = modeIdx[0];
+      final int curLang = getActiveLang(a);
+      final String curLevel = a.prefs != null ? a.prefs.getString(LEVEL_KEY, "A2") : "A2";
+      appendFreeMessage(a, historyRef[0], "user", prompt, curLang);
+      renderChat[0].run();
+
+      statusTv.setText("Sofía está respondiendo (Gemma local)...");
+      statusTv.setVisibility(View.VISIBLE);
+      sendBtn.setEnabled(false);
+      sendBtn.setAlpha(0.5f);
+
+      SofiaHub.init(a);
+      a.busy = true;
+      a.thinking = true;
+      a.syncAvatar();
+
+      final String sys = buildFreeSystemPrompt(curMode, curLang, curLevel);
+      final String contextTranscript = buildFreeTranscript(historyRef[0]);
+
+      new Thread(() -> {
+        String reply = null;
+        String err = null;
+        try {
+          reply = SofiaHub.generate(a, new ChatRequest(sys, Collections.emptyList(), contextTranscript), (t, done) -> {}, 2048).get();
+        } catch (Throwable e) {
+          err = String.valueOf(e.getMessage());
+        } finally {
+          final String finalReply = reply;
+          final String finalErr = err;
+          a.runOnUiThread(() -> {
+            a.busy = false;
+            a.thinking = false;
+            if (!a.isDestroyed()) a.syncAvatar();
+            statusTv.setVisibility(View.GONE);
+            sendBtn.setEnabled(true);
+            sendBtn.setAlpha(1f);
+            if (!TextUtils.isEmpty(finalReply)) {
+              appendFreeMessage(a, historyRef[0], "ai", finalReply.trim(), curLang);
+              recordActivity(a, 10);
+              renderChat[0].run();
+            } else {
+              a.toast("No se pudo responder: " + (finalErr != null ? finalErr : "error"));
+            }
+          });
+        }
+      }, "SofiaFreeAI").start();
+    };
+    sendBtn.setOnClickListener(v -> sendAction[0].run());
+
+    AlertDialog dialog = new AlertDialog.Builder(a)
+      .setNeutralButton("Limpiar chat", (d, w) -> {
+        historyRef[0] = new JSONArray();
+        if (a.prefs != null) a.prefs.edit().putString(FREE_CHAT_KEY, "[]").apply();
+        a.toast("Chat libre limpiado");
+        openFreeAiHub(a);
+      })
+      .setNegativeButton("Cerrar", null)
+      .create();
+
+    styleDialogWindow(a, dialog, outer);
+    if (dialog.getWindow() != null) {
+      dialog.getWindow().clearFlags(
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+          | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+      dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    }
+
+    if (!TextUtils.isEmpty(autoPrompt)) {
+      input.setText(autoPrompt);
+      MAIN_UI.postDelayed(() -> sendAction[0].run(), 150L);
+    }
+  }
+
+  private static JSONArray loadFreeHistory(MainActivity a) {
+    try {
+      if (a != null && a.prefs != null) {
+        return new JSONArray(a.prefs.getString(FREE_CHAT_KEY, "[]"));
+      }
+    } catch (Throwable ignored) {}
+    return new JSONArray();
+  }
+
+  private static void appendFreeMessage(MainActivity a, JSONArray arr, String role, String text, int lang) {
+    try {
+      JSONObject o = new JSONObject();
+      o.put("r", role);
+      o.put("t", text);
+      o.put("l", lang);
+      arr.put(o);
+      while (arr.length() > 30) arr.remove(0);
+      if (a != null && a.prefs != null) {
+        a.prefs.edit().putString(FREE_CHAT_KEY, arr.toString()).apply();
+      }
+    } catch (Throwable ignored) {}
+  }
+
+  private static String buildFreeTranscript(JSONArray arr) {
+    StringBuilder sb = new StringBuilder();
+    int start = Math.max(0, arr.length() - 8);
+    for (int i = start; i < arr.length(); i++) {
+      JSONObject m = arr.optJSONObject(i);
+      if (m == null) continue;
+      sb.append("user".equals(m.optString("r")) ? "Usuario: " : "Sofía: ")
+        .append(m.optString("t", ""))
+        .append("\n\n");
+    }
+    sb.append("Sofía:");
+    return sb.toString();
+  }
+
+  private static Set<String> getCompletedModules(MainActivity a, int langIdx) {
+    Set<String> set = new HashSet<>();
+    if (a == null || a.prefs == null) return set;
+    String raw = a.prefs.getString(PLAN_DONE_PREFIX + LANG_CODES[langIdx], "");
+    if (!raw.isEmpty()) {
+      for (String p : raw.split(",")) {
+        if (!p.trim().isEmpty()) set.add(p.trim());
+      }
+    }
+    return set;
+  }
+
+  private static void toggleModuleDone(MainActivity a, int langIdx, int modIdx) {
+    if (a == null || a.prefs == null) return;
+    Set<String> set = getCompletedModules(a, langIdx);
+    String key = String.valueOf(modIdx);
+    if (set.contains(key)) {
+      set.remove(key);
+      a.toast("Módulo desmarcado");
+    } else {
+      set.add(key);
+      recordActivity(a, 25);
+      a.toast("¡Módulo completado! +25 XP");
+    }
+    StringBuilder sb = new StringBuilder();
+    for (String s : set) {
+      if (sb.length() > 0) sb.append(",");
+      sb.append(s);
+    }
+    a.prefs.edit().putString(PLAN_DONE_PREFIX + LANG_CODES[langIdx], sb.toString()).apply();
+  }
+
+  private static void openModuleDetail(MainActivity a, int langIdx, int modIdx, String level, Runnable onRefresh) {
+    final String[] mod = STUDY_MODULES[modIdx];
+    final String langName = LANG_NAMES[langIdx];
+    final boolean done = getCompletedModules(a, langIdx).contains(String.valueOf(modIdx));
+
+    LinearLayout root = dialogHeader(a, "PLAN DE ESTUDIOS · " + langName.toUpperCase(Locale.ROOT) + " (" + level + ")", mod[0]);
+    TextView desc = new TextView(a);
+    desc.setText(mod[1]);
+    desc.setTextColor(muted(a));
+    desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+    desc.setPadding(0, 0, 0, a.dp(10));
+    root.addView(desc);
+
+    final AlertDialog[] holder = new AlertDialog[1];
+    Runnable dismiss = () -> { if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss(); };
+
+    root.addView(buildOptionRow(a, "▶", "Tomar clase con Sofía IA",
+      "Lección completa paso a paso con ejemplos en " + langName, () -> {
+        dismiss.run();
+        String p = "Dame una clase completa y clara del módulo '" + mod[0] + "' (" + mod[1] + ") en "
+          + langName + " para nivel " + level + ". Incluye explicación en español, 6 frases prácticas con pronunciación y un resumen.";
+        openFreeAiHub(a, p, 1);
+      }), rowGap(a, 7));
+
+    root.addView(buildOptionRow(a, "✎", "Hacer 5 ejercicios prácticos",
+      "Practica lo aprendido con corrección de Sofía", () -> {
+        dismiss.run();
+        String p = "Prepara 5 ejercicios prácticos sobre '" + mod[0] + "' en " + langName
+          + " (nivel " + level + "). Dame primero los ejercicios para que yo responda y luego corrígeme.";
+        openFreeAiHub(a, p, 1);
+      }), rowGap(a, 7));
+
+    root.addView(buildOptionRow(a, done ? "✓" : "○",
+      done ? "Marcar como pendiente" : "Marcar módulo completado (+25 XP)",
+      "Actualiza tu barra de progreso del plan", () -> {
+        toggleModuleDone(a, langIdx, modIdx);
+        dismiss.run();
+        if (onRefresh != null) onRefresh.run();
+      }), rowGap(a, 0));
+
+    AlertDialog d = new AlertDialog.Builder(a).setNegativeButton("Cerrar", null).create();
+    holder[0] = d;
+    styleDialogWindow(a, d, root);
+  }
+
+  private static void openCustomPlanCreator(MainActivity a, Runnable dismissHub) {
+    LinearLayout box = dialogHeader(a, "PLAN PERSONALIZADO OFFLINE", "Crear tu propio curso");
+    TextView info = new TextView(a);
+    info.setText("Escribe cualquier tema (ej: Inglés para trabajar en crucero, Italiano desde cero, Cocina, Mecánica naval, Excel...) y Sofía creará tu plan paso a paso.");
+    info.setTextColor(muted(a));
+    info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+    info.setPadding(0, 0, 0, a.dp(8));
+    box.addView(info);
+
+    String savedTopic = a.prefs != null ? a.prefs.getString(CUSTOM_PLAN_KEY, "") : "";
+    EditText input = styledInput(a, "Tema de tu plan de estudios...", savedTopic);
+    box.addView(input);
+
+    AlertDialog d = new AlertDialog.Builder(a)
+      .setPositiveButton("Generar plan con Sofía", (x, y) -> {
+        String topic = input.getText().toString().trim();
+        if (topic.isEmpty()) {
+          a.toast("Escribe un tema primero");
+          return;
+        }
+        if (a.prefs != null) a.prefs.edit().putString(CUSTOM_PLAN_KEY, topic).apply();
+        if (dismissHub != null) dismissHub.run();
+        String langName = LANG_NAMES[getActiveLang(a)];
+        String lvl = a.prefs != null ? a.prefs.getString(LEVEL_KEY, "A2") : "A2";
+        String p = "Créame un plan de estudios estructurado de 6 módulos sobre: '" + topic
+          + "' (idioma activo: " + langName + ", nivel: " + lvl
+          + "). Empieza explicándome el temario completo y dame de una vez la Lección 1 con ejemplos prácticos.";
+        openFreeAiHub(a, p, 1);
+      })
+      .setNegativeButton("Cancelar", null)
+      .create();
+    styleDialogWindow(a, d, box);
   }
 
   static boolean isSpanishLine(String line) {
@@ -448,10 +1079,11 @@ public final class ImparaSuperApp {
     TextView badge = new TextView(a);
     badge.setText(badgeText);
     badge.setTextColor(accent(a));
-    badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+    badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+    badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
     badge.setGravity(Gravity.CENTER);
     badge.setBackground(roundBg(a, bgBadge(a), 0, 10));
-    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(a.dp(32), a.dp(32));
+    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(a.dp(34), a.dp(34));
     bLp.setMarginEnd(a.dp(10));
     row.addView(badge, bLp);
 
@@ -521,7 +1153,7 @@ public final class ImparaSuperApp {
     tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
     tv.setGravity(Gravity.CENTER);
     tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    tv.setPadding(a.dp(8), a.dp(7), a.dp(8), a.dp(7));
+    tv.setPadding(a.dp(9), a.dp(7), a.dp(9), a.dp(7));
     tv.setBackground(roundBg(a, primary ? accent(a) : bgCard(a), primary ? 0 : STROKE_SUBTLE, 10));
     tv.setOnClickListener(v -> safeRun(a, onClick));
     return tv;
@@ -537,7 +1169,7 @@ public final class ImparaSuperApp {
     TextView v = new TextView(a);
     v.setText(val);
     v.setTextColor(INK);
-    v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+    v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
     v.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
     box.addView(v);
 
@@ -607,56 +1239,144 @@ public final class ImparaSuperApp {
   }
 
   public static void openHub(MainActivity a, String selectedText) {
-    Runnable launch = () -> safeRun(a, () -> openHubInternal(a, selectedText));
+    Runnable launch = () -> safeRun(a, () -> openHubInternal(a, selectedText, 0));
     if (a != null && a.root != null) a.root.post(launch);
     else launch.run();
   }
 
-  private static void openHubInternal(MainActivity a, String selectedText) {
+  private static void openHubInternal(MainActivity a, String selectedText, int initialTab) {
     recordActivity(a, 5);
     int xp = a.prefs != null ? a.prefs.getInt(XP_KEY, 0) : 0;
     int streak = a.prefs != null ? a.prefs.getInt(STREAK_KEY, 1) : 1;
     String level = a.prefs != null ? a.prefs.getString(LEVEL_KEY, "A2") : "A2";
+    int langIdx = getActiveLang(a);
 
     LinearLayout outer = new LinearLayout(a);
     outer.setOrientation(LinearLayout.VERTICAL);
 
-    LinearLayout head = dialogHeader(a, "IMPARA L'ITALIANO · ESTUDIO", "Centro de aprendizaje");
-    outer.addView(head);
+    // Cabecera limpia + boton Idioma
+    LinearLayout headRow = new LinearLayout(a);
+    headRow.setOrientation(LinearLayout.HORIZONTAL);
+    headRow.setGravity(Gravity.CENTER_VERTICAL);
+    headRow.addView(dialogHeader(a, "IMPARA · CENTRO ORGANIZADO", "Plan y Estudio"),
+      new LinearLayout.LayoutParams(0, -2, 1f));
+
+    final AlertDialog[] holder = new AlertDialog[1];
+    Runnable dismiss = () -> { if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss(); };
+
+    TextView langQuickBtn = chipBtn(a, "🌐 " + LANG_CODES[langIdx], false, () -> {
+      dismiss.run();
+      openLanguageSelector(a, () -> openHubInternal(a, selectedText, initialTab));
+    });
+    headRow.addView(langQuickBtn, new LinearLayout.LayoutParams(-2, -2));
+    outer.addView(headRow);
 
     LinearLayout stats = new LinearLayout(a);
     stats.setOrientation(LinearLayout.HORIZONTAL);
     LinearLayout.LayoutParams sLp1 = new LinearLayout.LayoutParams(0, -2, 1f); sLp1.setMarginEnd(a.dp(5));
     LinearLayout.LayoutParams sLp2 = new LinearLayout.LayoutParams(0, -2, 1f); sLp2.setMarginEnd(a.dp(5));
     LinearLayout.LayoutParams sLp3 = new LinearLayout.LayoutParams(0, -2, 1f);
-    stats.addView(buildStatPill(a, streak + "d", "Racha"), sLp1);
-    stats.addView(buildStatPill(a, xp + " XP", "Puntos"), sLp2);
+    stats.addView(buildStatPill(a, LANG_NAMES[langIdx], "Idioma"), sLp1);
+    stats.addView(buildStatPill(a, streak + "d · " + xp + " XP", "Progreso"), sLp2);
     stats.addView(buildStatPill(a, level, "Nivel"), sLp3);
     outer.addView(stats, rowGap(a, 10));
 
+    // 4 Pestañas claras: Plan | Aprender | Practicar | Ajustes
     LinearLayout tabsBar = new LinearLayout(a);
     tabsBar.setOrientation(LinearLayout.HORIZONTAL);
     tabsBar.setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3));
     tabsBar.setBackground(roundBg(a, bgCard(a), STROKE_SUBTLE, 14));
 
-    final String[] tabTitles = {"Aprender", "Practicar", "Ajustes"};
-    final TextView[] tabBtns = new TextView[3];
+    final String[] tabTitles = {"Plan", "Aprender", "Practicar", "Ajustes"};
+    final TextView[] tabBtns = new TextView[4];
     final ScrollView bodyScroll = new ScrollView(a);
     bodyScroll.setVerticalScrollBarEnabled(false);
     final LinearLayout bodyContainer = new LinearLayout(a);
     bodyContainer.setOrientation(LinearLayout.VERTICAL);
     bodyScroll.addView(bodyContainer);
 
-    final AlertDialog[] holder = new AlertDialog[1];
-    Runnable dismiss = () -> { if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss(); };
+    final Runnable[] renderTab = new Runnable[4];
 
-    Runnable[] renderTab = new Runnable[3];
-
+    // PESTAÑA 0: PLAN DE ESTUDIOS
     renderTab[0] = () -> {
+      bodyContainer.removeAllViews();
+      int curLang = getActiveLang(a);
+      String curLvl = a.prefs != null ? a.prefs.getString(LEVEL_KEY, "A2") : "A2";
+      Set<String> doneSet = getCompletedModules(a, curLang);
+      int completed = doneSet.size();
+      int total = STUDY_MODULES.length;
+
+      // Tarjeta de progreso del Plan
+      LinearLayout progCard = new LinearLayout(a);
+      progCard.setOrientation(LinearLayout.VERTICAL);
+      progCard.setPadding(a.dp(12), a.dp(11), a.dp(12), a.dp(11));
+      progCard.setBackground(roundBg(a, bgBadge(a), accent(a), 16));
+
+      TextView pTag = new TextView(a);
+      pTag.setText("RUTA ACTIVA · " + LANG_NAMES[curLang].toUpperCase(Locale.ROOT) + " (" + curLvl + ")");
+      pTag.setTextColor(accent(a));
+      pTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+      pTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+      progCard.addView(pTag);
+
+      TextView pTitle = new TextView(a);
+      pTitle.setText("Plan de Estudios: " + completed + " de " + total + " módulos");
+      pTitle.setTextColor(INK);
+      pTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+      pTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+      pTitle.setPadding(0, a.dp(2), 0, a.dp(8));
+      progCard.addView(pTitle);
+
+      // Barra visual de progreso
+      LinearLayout barBg = new LinearLayout(a);
+      barBg.setOrientation(LinearLayout.HORIZONTAL);
+      barBg.setBackground(roundBg(a, bgCard(a), 0, 999));
+      float fillW = Math.max(0.04f, (float) completed / (float) total);
+      View fill = new View(a);
+      fill.setBackground(roundBg(a, accent(a), 0, 999));
+      barBg.addView(fill, new LinearLayout.LayoutParams(0, a.dp(7), fillW));
+      if (fillW < 1f) {
+        barBg.addView(new View(a), new LinearLayout.LayoutParams(0, a.dp(7), 1f - fillW));
+      }
+      progCard.addView(barBg, rowGap(a, 10));
+
+      LinearLayout pBtns = new LinearLayout(a);
+      pBtns.setOrientation(LinearLayout.HORIZONTAL);
+      TextView bCustom = chipBtn(a, "✦ Crear Plan Propio", true, () -> openCustomPlanCreator(a, dismiss));
+      LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, -2, 1f);
+      cLp.setMarginEnd(a.dp(6));
+      pBtns.addView(bCustom, cLp);
+
+      TextView bLang = chipBtn(a, "🌐 Cambiar Idioma", false, () -> {
+        dismiss.run();
+        openLanguageSelector(a, () -> openHubInternal(a, selectedText, 0));
+      });
+      pBtns.addView(bLang, new LinearLayout.LayoutParams(0, -2, 1f));
+      progCard.addView(pBtns);
+
+      bodyContainer.addView(progCard, rowGap(a, 10));
+
+      // Lista de 8 módulos del Plan de Estudios
+      for (int i = 0; i < STUDY_MODULES.length; i++) {
+        final int mIdx = i;
+        boolean isDone = doneSet.contains(String.valueOf(i));
+        String badge = isDone ? "✓" : String.valueOf(i + 1);
+        View row = buildOptionRow(a, badge, STUDY_MODULES[i][0], STUDY_MODULES[i][1], () -> {
+          openModuleDetail(a, curLang, mIdx, curLvl, () -> renderTab[0].run());
+        });
+        if (isDone) {
+          row.setBackground(roundBg(a, bgBadge(a), STROKE_SUBTLE, 14));
+        }
+        bodyContainer.addView(row, rowGap(a, 6));
+      }
+    };
+
+    // PESTAÑA 1: APRENDER
+    renderTab[1] = () -> {
       bodyContainer.removeAllViews();
       bodyContainer.addView(buildDailyWordCard(a, dismiss), rowGap(a, 10));
 
-      View tVerbs = buildGridTile(a, "V", "50 Verbos", "Conjugador offline y audio", () -> {
+      View tVerbs = buildGridTile(a, "V", "50 Verbos (IT)", "Conjugador offline y audio", () -> {
         dismiss.run(); openVerbConjugator(a);
       });
       View tCards = buildGridTile(a, "♡", "Flashcards", "Tu mazo de repaso diario", () -> {
@@ -673,38 +1393,46 @@ public final class ImparaSuperApp {
       bodyContainer.addView(buildTwoColRow(a, tFalse, tQuick), rowGap(a, 4));
     };
 
-    renderTab[1] = () -> {
+    // PESTAÑA 2: PRACTICAR
+    renderTab[2] = () -> {
       bodyContainer.removeAllViews();
+      View tFree = buildGridTile(a, "✦", "IA Libre Multiuso", "Cursos, barco y cualquier tema", () -> {
+        dismiss.run(); openFreeAiHub(a);
+      });
       View tShad = buildGridTile(a, "◎", "Shadowing", "Normal 1.0x y lento 0.75x", () -> {
         dismiss.run(); openShadowing(a, selectedText);
       });
+      bodyContainer.addView(buildTwoColRow(a, tFree, tShad), rowGap(a, 8));
+
       View tRole = buildGridTile(a, "❖", "Escenarios", "Bar, hotel, charla y nota", () -> {
         dismiss.run(); openRoleplay(a);
       });
-      bodyContainer.addView(buildTwoColRow(a, tShad, tRole), rowGap(a, 8));
-
-      View tCorr = buildGridTile(a, "✦", "Corrector IA", "Mejora tu frase con Sofía", () -> {
+      View tCorr = buildGridTile(a, "✎", "Corrector IA", "Mejora tu frase con Sofía", () -> {
         dismiss.run(); correctPhrase(a, selectedText);
       });
+      bodyContainer.addView(buildTwoColRow(a, tRole, tCorr), rowGap(a, 8));
+
       View tGame = buildGridTile(a, "?", "Mini-Juego", "Reto rápido de agilidad", () -> {
         dismiss.run(); openMiniGame(a, 0, 0);
       });
-      bodyContainer.addView(buildTwoColRow(a, tCorr, tGame), rowGap(a, 8));
-
-      View tStory = buildGridTile(a, "≡", "Historias", "Cuento + 3 preguntas", () -> {
+      View tStory = buildGridTile(a, "≡", "Historias y Jerga", "Cuentos y modismos reales", () -> {
         dismiss.run(); openStoryMode(a);
       });
-      View tSlang = buildGridTile(a, "»", "Jerga Real", "Modismos e intérprete", () -> {
-        dismiss.run(); openSlang(a);
-      });
-      bodyContainer.addView(buildTwoColRow(a, tStory, tSlang), rowGap(a, 4));
+      bodyContainer.addView(buildTwoColRow(a, tGame, tStory), rowGap(a, 4));
     };
 
-    renderTab[2] = () -> {
+    // PESTAÑA 3: AJUSTES
+    renderTab[3] = () -> {
       bodyContainer.removeAllViews();
 
+      bodyContainer.addView(buildOptionRow(a, "🌐", "Idioma activo: " + LANG_NAMES[getActiveLang(a)],
+        "Cambiar entre ES, IT, EN, FR, PT y DE", () -> {
+          dismiss.run();
+          openLanguageSelector(a, () -> openHubInternal(a, selectedText, 3));
+        }), rowGap(a, 10));
+
       TextView lblLvl = new TextView(a);
-      lblLvl.setText("NIVEL DE SOFÍA");
+      lblLvl.setText("NIVEL DE ESTUDIO");
       lblLvl.setTextColor(muted(a));
       lblLvl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
       lblLvl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -714,12 +1442,6 @@ public final class ImparaSuperApp {
       LinearLayout lvlRow = new LinearLayout(a);
       lvlRow.setOrientation(LinearLayout.HORIZONTAL);
       final String[] lvls = {"A1", "A2", "B1", "B2"};
-      final String[] prompts = {
-        "Ciao Sofia! Parliamo solo in italiano a livello A1 con frasi molto brevi.",
-        "Ciao Sofia! Parliamo solo in italiano a livello A2 con frasi quotidiane.",
-        "Ciao Sofia! Parliamo solo in italiano a livello B1 in modo naturale.",
-        "Ciao Sofia! Parliamo solo in italiano a livello B2 con ritmo naturale."
-      };
       String curLvl = a.prefs != null ? a.prefs.getString(LEVEL_KEY, "A2") : "A2";
       for (int i = 0; i < lvls.length; i++) {
         final int idx = i;
@@ -728,7 +1450,7 @@ public final class ImparaSuperApp {
           a.prefs.edit().putString(LEVEL_KEY, lvls[idx]).apply();
           a.toast("Nivel: " + lvls[idx]);
           dismiss.run();
-          a.ask(prompts[idx]);
+          openHubInternal(a, selectedText, 3);
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
         if (i < lvls.length - 1) lp.setMarginEnd(a.dp(6));
@@ -754,7 +1476,7 @@ public final class ImparaSuperApp {
           if (a.chat != null) a.chat.setBackgroundColor(THEMES[idx][0]);
           a.toast("Tema: " + THEME_NAMES[idx]);
           dismiss.run();
-          openHub(a, selectedText);
+          openHubInternal(a, selectedText, 3);
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
         if (i < THEME_NAMES.length - 1) lp.setMarginEnd(a.dp(5));
@@ -767,7 +1489,7 @@ public final class ImparaSuperApp {
         dismiss.run(); chooseSofiaStyle(a);
       }), rowGap(a, 7));
 
-      bodyContainer.addView(buildOptionRow(a, "⇄", "Intérprete ES ↔ IT", "Traduce y escucha al instante", () -> {
+      bodyContainer.addView(buildOptionRow(a, "⇄", "Intérprete rápido", "Traduce y escucha al instante", () -> {
         dismiss.run(); openInterpreter(a, selectedText);
       }), rowGap(a, 7));
 
@@ -780,18 +1502,18 @@ public final class ImparaSuperApp {
       }), rowGap(a, 0));
     };
 
-    final Runnable[] selectTab = new Runnable[3];
-    for (int i = 0; i < 3; i++) {
+    final Runnable[] selectTab = new Runnable[4];
+    for (int i = 0; i < 4; i++) {
       final int idx = i;
       TextView tb = new TextView(a);
       tb.setText(tabTitles[i]);
       tb.setGravity(Gravity.CENTER);
-      tb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+      tb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
       tb.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-      tb.setPadding(a.dp(6), a.dp(8), a.dp(6), a.dp(8));
+      tb.setPadding(a.dp(4), a.dp(8), a.dp(4), a.dp(8));
       tabBtns[i] = tb;
       selectTab[i] = () -> {
-        for (int j = 0; j < 3; j++) {
+        for (int j = 0; j < 4; j++) {
           boolean on = (j == idx);
           tabBtns[j].setTextColor(on ? 0xFF0A1422 : muted(a));
           tabBtns[j].setBackground(on ? roundBg(a, accent(a), 0, 11) : null);
@@ -803,9 +1525,9 @@ public final class ImparaSuperApp {
     }
 
     outer.addView(tabsBar, rowGap(a, 10));
-    outer.addView(bodyScroll, new LinearLayout.LayoutParams(-1, a.dp(340)));
+    outer.addView(bodyScroll, new LinearLayout.LayoutParams(-1, a.dp(345)));
 
-    selectTab[0].run();
+    selectTab[Math.max(0, Math.min(initialTab, 3))].run();
 
     AlertDialog dialog = new AlertDialog.Builder(a).setNegativeButton("Cerrar", null).create();
     holder[0] = dialog;
@@ -999,16 +1721,18 @@ public final class ImparaSuperApp {
     final AlertDialog[] holder = new AlertDialog[1];
 
     root.addView(buildOptionRow(a, "⇪", "Exportar todo al portapapeles",
-      "Copia flashcards, XP, racha, nivel, tema e historial", () -> {
+      "Copia flashcards, XP, racha, idioma, nivel, tema e historial", () -> {
         try {
           JSONObject out = new JSONObject();
-          out.put("v", 1);
+          out.put("v", 2);
           out.put("cards", a.prefs.getString(CARDS_KEY, "[]"));
           out.put("history", a.prefs.getString(HIST_KEY, "[]"));
+          out.put("free_chat", a.prefs.getString(FREE_CHAT_KEY, "[]"));
           out.put("xp", a.prefs.getInt(XP_KEY, 0));
           out.put("streak", a.prefs.getInt(STREAK_KEY, 1));
           out.put("last_day", a.prefs.getString(LAST_DAY_KEY, ""));
           out.put("level", a.prefs.getString(LEVEL_KEY, "A2"));
+          out.put("lang", getActiveLang(a));
           out.put("theme", a.prefs.getInt(THEME_KEY, 0));
           out.put("style", a.prefs.getString(STYLE_KEY, "Profesora cercana"));
           ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -1025,7 +1749,7 @@ public final class ImparaSuperApp {
       "Pega aquí tu código guardado para restaurar todo", () -> {
         if (holder[0] != null) holder[0].dismiss();
         LinearLayout box = dialogHeader(a, "RESTAURAR DATOS", "Pega tu respaldo JSON");
-        EditText et = styledInput(a, "{\"v\":1,...}", "");
+        EditText et = styledInput(a, "{\"v\":2,...}", "");
         box.addView(et);
         AlertDialog d2 = new AlertDialog.Builder(a)
           .setPositiveButton("Restaurar", (x, y) -> {
@@ -1034,13 +1758,16 @@ public final class ImparaSuperApp {
               a.prefs.edit()
                 .putString(CARDS_KEY, in.optString("cards", "[]"))
                 .putString(HIST_KEY, in.optString("history", "[]"))
+                .putString(FREE_CHAT_KEY, in.optString("free_chat", "[]"))
                 .putInt(XP_KEY, in.optInt("xp", 0))
                 .putInt(STREAK_KEY, in.optInt("streak", 1))
                 .putString(LAST_DAY_KEY, in.optString("last_day", ""))
                 .putString(LEVEL_KEY, in.optString("level", "A2"))
+                .putInt(ACTIVE_LANG_KEY, in.optInt("lang", 1))
                 .putInt(THEME_KEY, in.optInt("theme", 0))
                 .putString(STYLE_KEY, in.optString("style", "Profesora cercana"))
                 .apply();
+              refreshLangFabBadge(a);
               a.toast("Progreso restaurado con éxito");
             } catch (Exception e) {
               a.toast("JSON inválido");
@@ -1058,50 +1785,27 @@ public final class ImparaSuperApp {
   }
 
   private static void openInterpreter(MainActivity a, String initial) {
-    LinearLayout box = dialogHeader(a, "INTÉRPRETE ES ↔ IT", "Traduce y habla");
-    EditText input = styledInput(a, "Escribe en español o italiano...", initial);
+    int langIdx = getActiveLang(a);
+    String langName = LANG_NAMES[langIdx];
+    LinearLayout box = dialogHeader(a, "INTÉRPRETE · " + langName.toUpperCase(Locale.ROOT), "Traduce y habla");
+    EditText input = styledInput(a, "Escribe la frase a traducir...", initial);
     box.addView(input);
 
     AlertDialog dialog = new AlertDialog.Builder(a)
-      .setPositiveButton("A Italiano", (d, w) -> {
+      .setPositiveButton("Traducir a " + langName, (d, w) -> {
         String txt = input.getText().toString().trim();
         if (!txt.isEmpty()) {
           recordActivity(a, 10);
-          a.ask("Rispondi solo in italiano: traduci in italiano naturale questa frase:\n" + txt);
+          openFreeAiHub(a, "Traduce de forma natural a " + langName + " con pronunciación aproximada: " + txt, 3);
         }
       })
-      .setNeutralButton("▶ Leer IT", (d, w) -> {
+      .setNeutralButton("▶ Leer", (d, w) -> {
         String txt = input.getText().toString().trim();
-        if (!txt.isEmpty()) speakItalianOnly(a, txt, 0.95f);
+        if (!txt.isEmpty()) speakInLanguage(a, txt, langIdx);
       })
       .setNegativeButton("Cerrar", null)
       .create();
     styleDialogWindow(a, dialog, box);
-  }
-
-  private static void openSlang(MainActivity a) {
-    final String[] terms = {"Boh!", "Magari!", "Ci sta", "In bocca al lupo!", "Figurati!", "Dai!"};
-    final String[] defs = {
-      "¡Quién sabe! / Ni idea",
-      "¡Ojalá! / ¡Ya me gustaría!",
-      "Tiene sentido / Me parece bien",
-      "¡Mucha suerte! (se responde: Crepi!)",
-      "¡Ni lo menciones! / De nada",
-      "¡Vamos! / ¡Venga ya!"
-    };
-
-    ScrollView scroll = new ScrollView(a);
-    LinearLayout root = dialogHeader(a, "ITALIANO REAL", "Jerga y modismos");
-
-    for (int i = 0; i < terms.length; i++) {
-      final int idx = i;
-      root.addView(buildOptionRow(a, "▶", terms[i], defs[i], () -> {
-        recordActivity(a, 5);
-        a.speak(terms[idx], 0, 0.9f);
-      }), rowGap(a, 7));
-    }
-    scroll.addView(root);
-    styleDialogWindow(a, new AlertDialog.Builder(a).setNegativeButton("Cerrar", null).create(), scroll);
   }
 
   private static void openMiniGame(MainActivity a, int qIdx, int score) {
@@ -1144,17 +1848,19 @@ public final class ImparaSuperApp {
   }
 
   private static void openStoryMode(MainActivity a) {
-    final String[] genres = {"Misterio en Venecia", "Comedia en Roma", "Romance en Florencia", "Viaje en tren"};
+    final String[] genres = {"Misterio en Venecia", "Comedia en Roma", "Aventura en crucero", "Viaje en tren"};
+    int langIdx = getActiveLang(a);
+    String langName = LANG_NAMES[langIdx];
     ScrollView scroll = new ScrollView(a);
-    LinearLayout root = dialogHeader(a, "HISTORIA INTERACTIVA", "Elige un tema");
+    LinearLayout root = dialogHeader(a, "HISTORIA EN " + langName.toUpperCase(Locale.ROOT), "Elige un tema");
     final AlertDialog[] holder = new AlertDialog[1];
 
     for (String g : genres) {
       final String genre = g;
-      root.addView(buildOptionRow(a, "≡", genre, "Cuento corto + 3 preguntas", () -> {
+      root.addView(buildOptionRow(a, "≡", genre, "Cuento corto + 3 preguntas en " + langName, () -> {
         if (holder[0] != null) holder[0].dismiss();
         recordActivity(a, 15);
-        a.ask("Rispondi solo in italiano: raccontami una storia breve sul tema '" + genre + "' e alla fine fammi 3 domande.");
+        openFreeAiHub(a, "Cuéntame una historia breve en " + langName + " sobre '" + genre + "' con traducción breve y 3 preguntas al final.", 3);
       }), rowGap(a, 7));
     }
     scroll.addView(root);
@@ -1164,8 +1870,10 @@ public final class ImparaSuperApp {
   }
 
   private static void correctPhrase(MainActivity a, String initial) {
-    LinearLayout box = dialogHeader(a, "CORRECTOR CON SOFÍA", "Mejorar frase en italiano");
-    EditText input = styledInput(a, "Scrivi una frase in italiano...", initial);
+    int langIdx = getActiveLang(a);
+    String langName = LANG_NAMES[langIdx];
+    LinearLayout box = dialogHeader(a, "CORRECTOR · " + langName.toUpperCase(Locale.ROOT), "Mejorar frase");
+    EditText input = styledInput(a, "Escribe tu frase en " + langName + "...", initial);
     box.addView(input);
 
     AlertDialog dialog = new AlertDialog.Builder(a)
@@ -1173,7 +1881,7 @@ public final class ImparaSuperApp {
         String p = input.getText().toString().trim();
         if (!p.isEmpty()) {
           recordActivity(a, 15);
-          a.ask("Rispondi solo in italiano: correggi e migliora questa frase in modo naturale:\n\"" + p + "\"");
+          openFreeAiHub(a, "Corrige esta frase en " + langName + ", explica los errores brevemente en español y dime una versión más natural:\n\"" + p + "\"", 3);
         }
       })
       .setNegativeButton("Cancelar", null)
@@ -1182,17 +1890,19 @@ public final class ImparaSuperApp {
   }
 
   private static void openRoleplay(MainActivity a) {
-    final String[] titles = {"Bar y restaurante", "Hotel y viaje", "Charla cotidiana", "Práctica con nota (1-100)"};
-    final String[] subs = {"Pedir café y comida", "Llegada y direcciones", "Conversación natural", "3 preguntas y evaluación"};
+    int langIdx = getActiveLang(a);
+    String langName = LANG_NAMES[langIdx];
+    final String[] titles = {"Trabajo a bordo / crucero", "Bar y restaurante", "Hotel y viaje", "Práctica con nota (1-100)"};
+    final String[] subs = {"Atención a pasajeros y equipo", "Pedir café y comida", "Llegada y direcciones", "3 preguntas y evaluación"};
     final String[] prompts = {
-      "Ciao Sofia! Facciamo un roleplay solo in italiano in un bar: tu sei la barista e io ordino.",
-      "Ciao Sofia! Simuliamo solo in italiano che sono arrivato in hotel a Roma.",
-      "Ciao Sofia! Facciamo una chiacchierata naturale solo in italiano.",
-      "Ciao Sofia! Fammi 3 domande brevi solo in italiano e alla fine dammi un voto da 1 a 100."
+      "Hagamos un roleplay en " + langName + " trabajando a bordo de un barco: tú eres un pasajero o compañero y yo respondo.",
+      "Hagamos un roleplay en " + langName + " en un bar o restaurante: tú atiendes y yo pido.",
+      "Simulemos en " + langName + " una llegada a hotel o estación. Guíame paso a paso.",
+      "Hazme 3 preguntas brevi en " + langName + " y al final dame una calificación del 1 al 100 con consejos."
     };
 
     ScrollView scroll = new ScrollView(a);
-    LinearLayout root = dialogHeader(a, "ROLEPLAY OFFLINE", "Elige un escenario");
+    LinearLayout root = dialogHeader(a, "ROLEPLAY · " + langName.toUpperCase(Locale.ROOT), "Elige un escenario");
     final AlertDialog[] holder = new AlertDialog[1];
 
     for (int i = 0; i < titles.length; i++) {
@@ -1200,7 +1910,7 @@ public final class ImparaSuperApp {
       root.addView(buildOptionRow(a, "❖", titles[i], subs[i], () -> {
         if (holder[0] != null) holder[0].dismiss();
         recordActivity(a, 10);
-        a.ask(prompts[idx]);
+        openFreeAiHub(a, prompts[idx], 3);
       }), rowGap(a, 7));
     }
     scroll.addView(root);
@@ -1326,4 +2036,4 @@ public final class ImparaSuperApp {
     }
     prefs.edit().putInt(XP_KEY, prefs.getInt(XP_KEY, 0) + Math.max(0, gainedXp)).apply();
   }
-                   }
+}
