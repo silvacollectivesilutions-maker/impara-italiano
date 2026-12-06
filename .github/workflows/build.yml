@@ -12,24 +12,13 @@ jobs:
       - name: Descomprimir codigo y aplicar mejoras
         run: |
           unzip -o parlora_551_ligero.zip
+          echo "=== ARCHIVOS JAVA ==="
+          find build551/src -name "*.java" | sort
+          echo "=== BUSQUEDA PROMPT SOFIA ==="
+          grep -rnE "Sofía|Sofia|callejero|italiano|system|prompt|instr" build551/src/com/germansilva/italianomaestro/ | head -n 80 || true
           mkdir -p build551/src/com/germansilva/italianomaestro
-          cp -rv overrides/*.java build551/src/com/germansilva/italianomaestro/
+          cp -rv overrides/* build551/src/com/germansilva/italianomaestro/
           rm -f build551/src/com/germansilva/italianomaestro/ImparaExtras.java
-          python3 - << 'EOF'
-          from pathlib import Path
-          p = Path("build551/src/com/germansilva/italianomaestro/CompactSofia.java")
-          s = p.read_text(encoding="utf-8")
-          s = s.replace("new LinearLayout.LayoutParams(-1,a.dp(ChatSpace.AVATAR))", "new LinearLayout.LayoutParams(-1,a.dp(245))")
-          old_add = "hero.addView(a.portrait,new FrameLayout.LayoutParams(-1,-1));"
-          new_add = (
-              old_add
-              + "if(a.portrait instanceof ViewGroup){ViewGroup pg=(ViewGroup)a.portrait;for(int k=0;k<pg.getChildCount();k++){View ch=pg.getChildAt(k);ch.setBackgroundColor(Color.TRANSPARENT);if(ch instanceof ImageView)ch.setVisibility(View.GONE);}}"
-              + "FrameLayout.LayoutParams lgp=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.START);"
-              + "hero.addView(LiveGemma.buildFloatingBar(a),lgp);"
-          )
-          s = s.replace(old_add, new_add)
-          p.write_text(s, encoding="utf-8")
-          EOF
       - name: Descargar APK base y llave fija
         env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
         run: gh release download Base --pattern "*.apk" -D . && (gh release download Base --pattern "impara.jks" -D . || (keytool -genkeypair -v -keystore impara.jks -alias impara -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Impara,O=GermanSilva,C=HN" && gh release upload Base impara.jks))
@@ -41,144 +30,7 @@ jobs:
           BUILD_TOOLS=$(ls -1d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           ANDROID_JAR=$(ls -1 "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
           "$BUILD_TOOLS/d8" --min-api 31 --lib "$ANDROID_JAR" --output build551/dex build551/release.jar
-          python3 - << 'EOF'
-          import zipfile, copy, re
-          from pathlib import Path
-          dex = Path("build551/dex/classes.dex").read_bytes()
-          custom_glb = Path("overrides/sofia.glb")
-          fondos_dir = Path("fondos") if Path("fondos").exists() else Path("overrides/fondos")
-          desk_file = fondos_dir / "desk.jpg"
-          chiara_file = fondos_dir / "chiara.jpg"
-          if not chiara_file.exists() and (fondos_dir / "1795271118941.jpg").exists():
-              chiara_file = fondos_dir / "1795271118941.jpg"
-          has_desk = desk_file.exists()
-          bg_files = ["biblioteca.jpg", "roma.jpg", "caffe.jpg", "estudio.jpg"]
-          old = zipfile.ZipFile("Parlora_5_51.apk", "r")
-          out = zipfile.ZipFile("unsigned.apk", "w")
-          for it in old.infolist():
-              if it.filename.startswith("META-INF/"):
-                  continue
-              if it.filename == "classes45.dex":
-                  out.writestr(zipfile.ZipInfo("classes45.dex"), dex, compress_type=zipfile.ZIP_STORED)
-              elif it.filename.startswith("assets/parlora/scenes546/") and (fondos_dir / Path(it.filename).name).exists():
-                  out.writestr(copy.copy(it), (fondos_dir / Path(it.filename).name).read_bytes())
-              elif it.filename == "assets/sofia84/avatar.glb" and custom_glb.exists():
-                  out.writestr(copy.copy(it), custom_glb.read_bytes())
-              elif it.filename == "assets/sofia84/index.html":
-                  html = old.read(it.filename).decode("utf-8", "ignore")
-                  html = html.replace("border-radius:22px;overflow:hidden;background:transparent", "border-radius:18px;overflow:hidden;background:transparent;transition:background .35s ease")
-                  html = html.replace(".label{", ".label{display:none!important;")
-                  desk_div = (
-                      "<div id='sofiaDeskPhoto' style='position:absolute;left:0;right:0;bottom:0;height:28%;z-index:14;pointer-events:none;"
-                      "background:url(desk.jpg) center bottom / cover no-repeat;"
-                      "-webkit-mask-image:linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.92) 20%, #000 38%);"
-                      "mask-image:linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.92) 20%, #000 38%);'></div>"
-                  ) if has_desk else ""
-                  bg_js_items = []
-                  labels = {"biblioteca.jpg": "Biblioteca", "roma.jpg": "Roma", "caffe.jpg": "Café", "estudio.jpg": "Estudio"}
-                  fallbacks = {
-                      "biblioteca.jpg": "linear-gradient(160deg, #3b2618 0%, #1f140d 65%, #120b07 100%)",
-                      "roma.jpg": "linear-gradient(180deg, #3a4f7a 0%, #7d5a5a 55%, #241c24 100%)",
-                      "caffe.jpg": "linear-gradient(160deg, #422817 0%, #1a100a 80%)",
-                      "estudio.jpg": "radial-gradient(circle at 50% 25%, #243b55 0%, #141e30 85%)"
-                  }
-                  for bf in bg_files:
-                      css_val = f"url({bf}) center / cover no-repeat" if (fondos_dir / bf).exists() else fallbacks[bf]
-                      bg_js_items.append(f"{{n:'{labels[bf]}',css:'{css_val}'}}")
-                  bg_js_items.append("{n:'Sin fondo',css:'transparent'}")
-                  bg_ui = (
-                      desk_div
-                      + "<button id='bgBtn' type='button' style='position:absolute;top:8px;right:8px;z-index:99;"
-                      + "background:rgba(10,20,36,0.74);color:#e0f2fe;border:1px solid rgba(56,189,248,0.45);"
-                      + "border-radius:18px;padding:5px 12px;font-size:11px;font-weight:600;letter-spacing:.3px;pointer-events:auto'>Biblioteca</button>"
-                      + "<script>(()=>{const st=document.getElementById('sofiaStage'),btn=document.getElementById('bgBtn');"
-                      + "const bgs=[" + ",".join(bg_js_items) + "];"
-                      + "let idx=0;try{idx=+(localStorage.getItem('sofia_bg_idx')||0)%bgs.length;}catch(e){}"
-                      + "function apply(){st.style.background=bgs[idx].css;btn.textContent=bgs[idx].n;try{localStorage.setItem('sofia_bg_idx',idx);}catch(e){}}"
-                      + "btn.addEventListener('click',()=>{idx=(idx+1)%bgs.length;apply();});apply();})();</script></body>"
-                  )
-                  html = html.replace("</body>", bg_ui)
-                  out.writestr(copy.copy(it), html.encode("utf-8"))
-              elif it.filename == "assets/sofia84/character.js":
-                  js = old.read(it.filename).decode("utf-8", "ignore")
-                  js = js.replace(
-                      "b.outputColorSpace=ft",
-                      "b.outputColorSpace=ft,b.toneMapping=4,b.toneMappingExposure=1.08"
-                  )
-                  js = js.replace(
-                      "let E=new li(0xfff3ea,1.9);E.position.set(-2,3.5,4);w.add(E);\nlet L=new li(0xdceaff,.75);L.position.set(3,1.7,3);w.add(L);\nlet rimLight=new li(0xe4efff,1.1);rimLight.position.set(1.5,2.5,-3);w.add(rimLight);",
-                      "let E=new li(0xfff4e8,2.15);E.position.set(-2.2,3.2,4.2);w.add(E);\nlet L=new li(0xdbe8ff,.95);L.position.set(3.2,1.8,3.2);w.add(L);\nlet rimLight=new li(0xffe8d6,1.35);rimLight.position.set(1.4,2.6,-3.2);w.add(rimLight);"
-                  )
-                  js = js.replace(
-                      '[["LeftArm",-1.15],["RightArm",1.15]]',
-                      '[["LeftArm",-1.26],["RightArm",1.26]]'
-                  )
-                  js = js.replace(
-                      "N.copy(Ze).add(new U(0,compact?-.06:.025,.025)),x.position.copy(N).add(new U(0,.025,compact?1.1:.87)),x.lookAt(N)",
-                      "N.copy(Ze).add(new U(0,compact?-.06:-.10,.025)),x.position.copy(N).add(new U(0,.01,compact?1.1:1.38)),x.lookAt(N)"
-                  )
-                  if not custom_glb.exists():
-                      outfit_patch = (
-                          "if(/look/i.test(Ae.name)){"
-                          "ie.roughnessMap=null;ie.metalnessMap=null;"
-                          "ie.onBeforeCompile=Ne=>{Ne.fragmentShader=Ne.fragmentShader.replace('#include <map_fragment>',"
-                          "'#include <map_fragment>\\nfloat lum=dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722));\\n"
-                          "vec3 blazerNavy=vec3(0.06,0.10,0.20)*(0.60+0.60*lum);\\n"
-                          "vec3 blouseIvory=vec3(0.96,0.95,0.92)*(0.72+0.32*lum);\\n"
-                          "diffuseColor.rgb=mix(blazerNavy,blouseIvory,smoothstep(0.45,0.62,lum));');};"
-                          "ie.customProgramCacheKey=()=>'sofia-prof-v2';}"
-                          "return ie.metalness=De?0:/look/i.test(Ae.name)?.03:.06,ie.roughness=eye?.14:skin?.48:q?.68:/look/i.test(Ae.name)?.82:.65,"
-                      )
-                      js = js.replace(
-                          "return ie.metalness=De?0:.08,ie.roughness=eye?.18:skin?.55:q?.72:.65,",
-                          outfit_patch
-                      )
-                  body_anim = (
-                      "let Y=new wt,ne=new sn,_baInit=false,_ba={},_vMesh=null,_vPulse=0;"
-                      "function _rotWorld(b,baseQ,ax,ay,az){"
-                      "b.quaternion.copy(baseQ);b.updateMatrixWorld(true);"
-                      "const pq=b.parent.getWorldQuaternion(new wt),wq=b.getWorldQuaternion(new wt);"
-                      "const dw=new wt().setFromEuler(new sn(ax,ay,az,'YXZ'));"
-                      "b.quaternion.copy(pq.invert().multiply(dw.multiply(wq)));"
-                      "}"
-                      "function _sofiaBodyAnim(){"
-                      "if(!s)return;"
-                      "if(!_baInit){_baInit=true;"
-                      "for(const k of['Spine2','LeftShoulder','RightShoulder','LeftArm','RightArm','LeftForeArm','RightForeArm']){const o=s.getObjectByName(k);if(o)_ba[k]={o,q:o.quaternion.clone()};}"
-                      "_vMesh=c.find(m=>m.morphTargetDictionary&&m.morphTargetDictionary.viseme_aa!==void 0)||null;"
-                      "if(_ba.LeftArm)_rotWorld(_ba.LeftArm.o,_ba.LeftArm.q,-0.22,0.08,0);"
-                      "if(_ba.RightArm)_rotWorld(_ba.RightArm.o,_ba.RightArm.q,-0.22,-0.08,0);"
-                      "if(_ba.LeftForeArm)_rotWorld(_ba.LeftForeArm.o,_ba.LeftForeArm.q,-0.55,-0.25,0);"
-                      "if(_ba.RightForeArm)_rotWorld(_ba.RightForeArm.o,_ba.RightForeArm.q,-0.55,0.25,0);"
-                      "}"
-                      "const tm=performance.now()*0.001,speaking=(t==='speaking');"
-                      "let mEnergy=0;if(speaking&&_vMesh){const dict=_vMesh.morphTargetDictionary,inf=_vMesh.morphTargetInfluences;for(const vn of z){const vi=dict[vn];if(vi!==void 0)mEnergy=Math.max(mEnergy,inf[vi]||0);}}"
-                      "_vPulse+=(mEnergy-_vPulse)*(mEnergy>_vPulse?0.25:0.08);"
-                      "const br=Math.sin(tm*1.25)*0.014;"
-                      "if(_ba.Spine2)_rotWorld(_ba.Spine2.o,_ba.Spine2.q,br+(speaking?0.02:0),Math.sin(tm*0.45)*0.025,0);"
-                      "if(_ba.LeftShoulder)_rotWorld(_ba.LeftShoulder.o,_ba.LeftShoulder.q,0,0,br*1.1);"
-                      "if(_ba.RightShoulder)_rotWorld(_ba.RightShoulder.o,_ba.RightShoulder.q,0,0,-br*1.1);"
-                      "const smile=0.18+(speaking?0.10+_vPulse*0.08:0);const brow=0.05+(speaking?_vPulse*0.26:0);"
-                      "D('mouthSmileLeft',smile);D('mouthSmileRight',smile);D('cheekSquintLeft',smile*0.4);D('cheekSquintRight',smile*0.4);"
-                      "D('browInnerUp',brow);D('browOuterUpLeft',brow*0.5);D('browOuterUpRight',brow*0.5);"
-                      "}"
-                  )
-                  js = js.replace("let Y=new wt,ne=new sn;", body_anim)
-                  js = re.sub(r"b\.render\s*\(\s*w\s*,\s*x\s*\)", "(_sofiaBodyAnim(),b.render(w,x))", js)
-                  out.writestr(copy.copy(it), js.encode("utf-8"))
-              else:
-                  out.writestr(copy.copy(it), old.read(it.filename))
-          if desk_file.exists():
-              out.writestr(zipfile.ZipInfo("assets/sofia84/desk.jpg"), desk_file.read_bytes())
-          if chiara_file.exists():
-              out.writestr(zipfile.ZipInfo("assets/sofia84/chiara.jpg"), chiara_file.read_bytes())
-          for extra in bg_files:
-              ep = fondos_dir / extra
-              if ep.exists():
-                  out.writestr(zipfile.ZipInfo("assets/sofia84/" + extra), ep.read_bytes())
-          old.close()
-          out.close()
-          EOF
+          python3 -c "import zipfile,copy; from pathlib import Path; d=Path('build551/dex/classes.dex').read_bytes(); old=zipfile.ZipFile('Parlora_5_51.apk','r'); out=zipfile.ZipFile('unsigned.apk','w'); [out.writestr(zipfile.ZipInfo('classes45.dex'),d,compress_type=zipfile.ZIP_STORED) if it.filename=='classes45.dex' else (None if it.filename.startswith('META-INF/') else out.writestr(copy.copy(it),old.read(it.filename))) for it in old.infolist()]; old.close(); out.close()"
           "$BUILD_TOOLS/zipalign" -p -f 4 unsigned.apk aligned.apk
           "$BUILD_TOOLS/apksigner" sign --ks impara.jks --ks-pass pass:android --key-pass pass:android --out Impara_l_italiano.apk aligned.apk
       - uses: actions/upload-artifact@v4
