@@ -2034,4 +2034,4 @@ public final class ImparaSuperApp {
       prefs.edit().putInt(XP_KEY, prefs.getInt(XP_KEY, 0) + Math.max(0, gainedXp)).apply();
     } catch (Throwable ignored) {}
   }
-          }
+}
