@@ -135,14 +135,13 @@ public final class ChatBubbles {
       ArrayList<Button> all = new ArrayList<>();
       buttons(old, table, all);
 
-      Button audio = null, translate = null, explain = null, columns = null, spanishAudio = null;
+      Button translate = null, explain = null, columns = null, spanishAudio = null;
       for (Button b : all) {
         String d = String.valueOf(b.getContentDescription());
         String label = b.getText().toString();
         if (d.contains("columnas")) columns = b;
         else if (d.contains("traducción")) translate = b;
         else if (d.contains("español") && d.contains("Escuchar")) spanishAudio = b;
-        else if (b.getTag() == text || d.contains("Paola") || d.contains("Escuchar o detener")) audio = b;
         else if (label.contains("Explicar") || label.contains("significado") || label.contains("Rayos X")) explain = b;
       }
 
