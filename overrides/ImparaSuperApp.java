@@ -2289,4 +2289,4 @@ public final class ImparaSuperApp {
       prefs.edit().putInt(XP_KEY, nextXp).apply();
     } catch (Throwable ignored) {}
   }
-      }
+}
