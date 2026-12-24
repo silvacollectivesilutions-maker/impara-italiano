@@ -17,12 +17,12 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import org.json.*;
 
-/** Burbujas minimalistas optimizadas: sin trabas al cargar chats, borrar directo y audio 100% italiano. */
 public final class ChatBubbles {
   private static final int INK = 0xffffffff;
   private static final String HIST_KEY = "impara_chat_history_v1";
   private static final Handler UI = new Handler(Looper.getMainLooper());
-  private static final Typeface TF_MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+  private static final Typeface TF_MED =
+    Typeface.create("sans-serif-medium", Typeface.NORMAL);
   private static final ArrayList<Runnable> PENDING_FIXES = new ArrayList<>();
   private static Runnable pendingPolish;
 
@@ -51,7 +51,8 @@ public final class ChatBubbles {
     }
   }
 
-  private static void styleActionIcon(MainActivity a, Button b, String glyph, String desc, boolean danger) {
+  private static void styleActionIcon(
+      MainActivity a, Button b, String glyph, String desc, boolean danger) {
     try {
       if (b == null) return;
       b.setAllCaps(false);
@@ -76,7 +77,8 @@ public final class ChatBubbles {
       bg.setShape(GradientDrawable.RECTANGLE);
       bg.setColor(danger ? 0x22FF5C5C : 0x1AFFFFFF);
       bg.setCornerRadius(a.dp(999));
-      bg.setStroke(Math.max(1, a.dp(1)), danger ? 0x38FF7070 : 0x22FFFFFF);
+      int strokeCol = danger ? 0x38FF7070 : 0x22FFFFFF;
+      bg.setStroke(Math.max(1, a.dp(1)), strokeCol);
       b.setBackground(bg);
 
       int w = a.dp(30);
@@ -128,21 +130,31 @@ public final class ChatBubbles {
       while (old.getParent() instanceof View && old.getParent() != a.chat) {
         old = (View) old.getParent();
       }
-      if (old.getParent() != a.chat || !(old instanceof ViewGroup)) return text;
+      if (old.getParent() != a.chat || !(old instanceof ViewGroup)) {
+        return text;
+      }
 
       int index = a.chat.indexOfChild(old);
       View table = old.findViewWithTag("study-columns");
       ArrayList<Button> all = new ArrayList<>();
       buttons(old, table, all);
 
-      Button translate = null, explain = null, columns = null, spanishAudio = null;
+      Button translate = null;
+      Button explain = null;
+      Button columns = null;
+      Button spanishAudio = null;
       for (Button b : all) {
         String d = String.valueOf(b.getContentDescription());
         String label = b.getText().toString();
         if (d.contains("columnas")) columns = b;
         else if (d.contains("traducción")) translate = b;
-        else if (d.contains("español") && d.contains("Escuchar")) spanishAudio = b;
-        else if (label.contains("Explicar") || label.contains("significado") || label.contains("Rayos X")) explain = b;
+        else if (d.contains("español") && d.contains("Escuchar")) {
+          spanishAudio = b;
+        } else if (label.contains("Explicar")
+            || label.contains("significado")
+            || label.contains("Rayos X")) {
+          explain = b;
+        }
       }
 
       ArrayList<TextView> translations = new ArrayList<>();
@@ -168,7 +180,8 @@ public final class ChatBubbles {
       detach(text);
       text.setTag(0x7e002601, true);
       text.setTextColor(a.prefs.getInt("chat_text_color", INK));
-      text.setTextSize(TypedValue.COMPLEX_UNIT_SP, a.prefs.getInt("chat_text_size", 16));
+      int tSize = a.prefs.getInt("chat_text_size", 16);
+      text.setTextSize(TypedValue.COMPLEX_UNIT_SP, tSize);
       text.setIncludeFontPadding(false);
       text.setPadding(0, 0, 0, 0);
       text.setLineSpacing(a.dp(3), 1f);
@@ -215,12 +228,19 @@ public final class ChatBubbles {
       Button saveBtn = null;
 
       if (user) {
-        editBtn = DeskUI.button(a, "✎", () -> editMessage(a, text, true), false);
+        editBtn = DeskUI.button(
+          a, "✎", () -> editMessage(a, text, true), false);
         addIcon(a, actions, editBtn, "✎", "Editar", false);
       } else {
-        if (translate != null) addIcon(a, actions, translate, "⇄", "Traducir", false);
-        if (explain != null) addIcon(a, actions, explain, "✦", "Explicar", false);
-        saveBtn = DeskUI.button(a, "♡", () -> ImparaSuperApp.saveFlashcardDirect(a, text.getText().toString()), false);
+        if (translate != null) {
+          addIcon(a, actions, translate, "⇄", "Traducir", false);
+        }
+        if (explain != null) {
+          addIcon(a, actions, explain, "✦", "Explicar", false);
+        }
+        saveBtn = DeskUI.button(a, "♡", () ->
+          ImparaSuperApp.saveFlashcardDirect(a, text.getText().toString()),
+          false);
         addIcon(a, actions, saveBtn, "♡", "Guardar", false);
       }
 
@@ -232,7 +252,8 @@ public final class ChatBubbles {
       }, false);
       addIcon(a, actions, delBtn, "✕", "Borrar", true);
 
-      Button moreBtn = DeskUI.button(a, "⋯", () -> showCompactBubbleMenu(a, bubble, text, user, fColumnsRef), false);
+      Button moreBtn = DeskUI.button(a, "⋯", () ->
+        showCompactBubbleMenu(a, bubble, text, user, fColumnsRef), false);
       addIcon(a, actions, moreBtn, "⋯", "Más", false);
 
       HorizontalScrollView strip = new HorizontalScrollView(a);
@@ -270,69 +291,95 @@ public final class ChatBubbles {
     return text;
   }
 
-  private static void addIcon(MainActivity a, LinearLayout row, Button b, String glyph, String desc, boolean danger) {
+  private static void addIcon(
+      MainActivity a, LinearLayout row, Button b,
+      String glyph, String desc, boolean danger) {
     if (b == null) return;
     detach(b);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(30), a.dp(28));
+    LinearLayout.LayoutParams lp =
+      new LinearLayout.LayoutParams(a.dp(30), a.dp(28));
     lp.setMarginStart(a.dp(5));
     row.addView(b, lp);
     styleActionIcon(a, b, glyph, desc, danger);
   }
 
-  private static void showCompactBubbleMenu(MainActivity a, LinearLayout bubble, TextView text, boolean user, Button columnsBtn) {
+  private static void showCompactBubbleMenu(
+      MainActivity a, LinearLayout bubble, TextView text,
+      boolean user, Button columnsBtn) {
     String msg = text.getText().toString();
-    LinearLayout root = ImparaSuperApp.dialogHeader(a,
-      user ? "TU MENSAJE" : "MENSAJE DE SOFÍA",
-      "Acciones rápidas");
+    LinearLayout root = ImparaSuperApp.dialogHeader(
+      a, user ? "TU MENSAJE" : "MENSAJE DE SOFÍA", "Acciones rápidas");
 
     final AlertDialog[] holder = new AlertDialog[1];
-    Runnable dismiss = () -> { if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss(); };
+    Runnable dismiss = () -> {
+      if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
+    };
 
     LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2);
     gap.setMargins(0, 0, 0, a.dp(8));
 
-    View tSlow = ImparaSuperApp.buildGridTile(a, "▶", "Lento 0.75x", "Solo italiano despacio", () -> {
-      dismiss.run(); ImparaSuperApp.speakItalianOnly(a, msg, 0.75f);
-    });
-    View tShad = ImparaSuperApp.buildGridTile(a, "◎", "Shadowing", "Normal y lento", () -> {
-      dismiss.run(); ImparaSuperApp.startShadowingCycle(a, msg);
-    });
+    View tSlow = ImparaSuperApp.buildGridTile(
+      a, "▶", "Lento 0.75x", "Solo italiano despacio", () -> {
+        dismiss.run();
+        ImparaSuperApp.speakItalianOnly(a, msg, 0.75f);
+      });
+    View tShad = ImparaSuperApp.buildGridTile(
+      a, "◎", "Shadowing", "Normal y lento", () -> {
+        dismiss.run();
+        ImparaSuperApp.startShadowingCycle(a, msg);
+      });
     root.addView(ImparaSuperApp.buildTwoColRow(a, tSlow, tShad), gap);
 
-    View tCopy = ImparaSuperApp.buildGridTile(a, "⧉", "Copiar", "Al portapapeles", () -> {
-      dismiss.run();
-      ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
-      if (cm != null) {
-        cm.setPrimaryClip(ClipData.newPlainText("Impara l'italiano", msg));
-        a.toast("Texto copiado");
-      }
-    });
-    View tEdit = ImparaSuperApp.buildGridTile(a, "✎", "Editar", user ? "Corregir o reenviar" : "Editar texto", () -> {
-      dismiss.run(); editMessage(a, text, user);
-    });
+    View tCopy = ImparaSuperApp.buildGridTile(
+      a, "⧉", "Copiar", "Al portapapeles", () -> {
+        dismiss.run();
+        ClipboardManager cm = (ClipboardManager)
+          a.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+          cm.setPrimaryClip(ClipData.newPlainText("Impara", msg));
+          a.toast("Texto copiado");
+        }
+      });
+    View tEdit = ImparaSuperApp.buildGridTile(
+      a, "✎", "Editar", user ? "Corregir o reenviar" : "Editar texto", () -> {
+        dismiss.run();
+        editMessage(a, text, user);
+      });
     root.addView(ImparaSuperApp.buildTwoColRow(a, tCopy, tEdit), gap);
 
     View tThirdLeft = (columnsBtn != null)
-      ? ImparaSuperApp.buildGridTile(a, "⊞", "Tabla", "Ver por columnas", () -> {
-          dismiss.run(); columnsBtn.performClick();
-        })
-      : ImparaSuperApp.buildGridTile(a, "↗", "Compartir", "Enviar frase", () -> {
-          dismiss.run(); ShareHub549.reply(a, text);
-        });
+      ? ImparaSuperApp.buildGridTile(
+          a, "⊞", "Tabla", "Ver por columnas", () -> {
+            dismiss.run();
+            columnsBtn.performClick();
+          })
+      : ImparaSuperApp.buildGridTile(
+          a, "↗", "Compartir", "Enviar frase", () -> {
+            dismiss.run();
+            ShareHub549.reply(a, text);
+          });
 
-    View tColor = ImparaSuperApp.buildGridTile(a, "◐", "Color", "Estilo de burbuja", () -> {
-      dismiss.run(); ChatLook542.palette(a, user);
-    });
-    root.addView(ImparaSuperApp.buildTwoColRow(a, tThirdLeft, tColor), new LinearLayout.LayoutParams(-1, -2));
+    View tColor = ImparaSuperApp.buildGridTile(
+      a, "◐", "Color", "Estilo de burbuja", () -> {
+        dismiss.run();
+        ChatLook542.palette(a, user);
+      });
+    root.addView(
+      ImparaSuperApp.buildTwoColRow(a, tThirdLeft, tColor),
+      new LinearLayout.LayoutParams(-1, -2));
 
-    AlertDialog dialog = new AlertDialog.Builder(a).setNegativeButton("Cerrar", null).create();
+    AlertDialog dialog = new AlertDialog.Builder(a)
+      .setNegativeButton("Cerrar", null).create();
     holder[0] = dialog;
     ImparaSuperApp.styleDialogWindow(a, dialog, root);
   }
 
-  private static void editMessage(MainActivity a, TextView text, boolean user) {
-    LinearLayout box = ImparaSuperApp.dialogHeader(a, "IMPARA L'ITALIANO", "Editar mensaje");
-    EditText et = ImparaSuperApp.styledInput(a, "Escribe tu mensaje...", text.getText().toString());
+  private static void editMessage(
+      MainActivity a, TextView text, boolean user) {
+    LinearLayout box = ImparaSuperApp.dialogHeader(
+      a, "IMPARA L'ITALIANO", "Editar mensaje");
+    EditText et = ImparaSuperApp.styledInput(
+      a, "Escribe tu mensaje...", text.getText().toString());
     box.addView(et);
 
     AlertDialog.Builder b = new AlertDialog.Builder(a)
@@ -383,11 +430,13 @@ public final class ChatBubbles {
       }
       JSONArray arr = new JSONArray(a.prefs.getString(HIST_KEY, "[]"));
       JSONObject session = new JSONObject();
-      session.put("title", new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date()));
+      String dt = new SimpleDateFormat(
+        "dd/MM HH:mm", Locale.getDefault()).format(new Date());
+      session.put("title", dt);
       session.put("msgs", msgs);
       arr.put(session);
       a.prefs.edit().putString(HIST_KEY, arr.toString()).apply();
-      a.toast("Conversación guardada (" + msgs.length() + " mensajes)");
+      a.toast("Conversación guardada (" + msgs.length() + ")");
     } catch (Exception e) {
       a.toast("No se pudo guardar");
     }
@@ -401,10 +450,12 @@ public final class ChatBubbles {
       StringBuilder sb = new StringBuilder();
       for (int i = 0; i < msgs.length(); i++) {
         JSONObject m = msgs.getJSONObject(i);
-        sb.append(m.optBoolean("u") ? "Tú: " : "Sofía: ").append(m.optString("t")).append("\n\n");
+        sb.append(m.optBoolean("u") ? "Tú: " : "Sofía: ")
+          .append(m.optString("t")).append("\n\n");
       }
       ScrollView scroll = new ScrollView(a);
-      LinearLayout box = ImparaSuperApp.dialogHeader(a, "SESIÓN GUARDADA", session.optString("title"));
+      LinearLayout box = ImparaSuperApp.dialogHeader(
+        a, "SESIÓN GUARDADA", session.optString("title"));
       TextView body = new TextView(a);
       body.setText(sb.toString().trim());
       body.setTextColor(Color.parseColor("#E6EEF8"));
@@ -438,7 +489,10 @@ public final class ChatBubbles {
   private static TextView findMainText(ViewGroup g) {
     for (int i = 0; i < g.getChildCount(); i++) {
       View c = g.getChildAt(i);
-      if (c instanceof TextView && Boolean.TRUE.equals(c.getTag(0x7e002601))) return (TextView) c;
+      if (c instanceof TextView
+          && Boolean.TRUE.equals(c.getTag(0x7e002601))) {
+        return (TextView) c;
+      }
       if (c instanceof ViewGroup) {
         TextView r = findMainText((ViewGroup) c);
         if (r != null) return r;
@@ -447,9 +501,12 @@ public final class ChatBubbles {
     return null;
   }
 
-  static void add(MainActivity a, LinearLayout row, Button b, int width, String label, int icon) {
+  static void add(
+      MainActivity a, LinearLayout row, Button b,
+      int width, String label, int icon) {
     detach(b);
-    row.addView(b, new LinearLayout.LayoutParams(a.dp(width > 0 ? width : 30), a.dp(28)));
+    int w = a.dp(width > 0 ? width : 30);
+    row.addView(b, new LinearLayout.LayoutParams(w, a.dp(28)));
     styleActionIcon(a, b, label, label, false);
   }
 }
