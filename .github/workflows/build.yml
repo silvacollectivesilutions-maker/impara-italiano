@@ -19,6 +19,7 @@ jobs:
           mkdir -p build551/src/com/germansilva/italianomaestro
           cp -rv overrides/* build551/src/com/germansilva/italianomaestro/
           rm -f build551/src/com/germansilva/italianomaestro/ImparaExtras.java
+          rm -rf build551/src/com/germansilva/italianomaestro/overrides
       - name: Descargar APK base y llave fija
         env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
         run: gh release download Base --pattern "*.apk" -D . && (gh release download Base --pattern "impara.jks" -D . || (keytool -genkeypair -v -keystore impara.jks -alias impara -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Impara,O=GermanSilva,C=HN" && gh release upload Base impara.jks))
