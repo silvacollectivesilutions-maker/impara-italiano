@@ -48,6 +48,12 @@ public final class ImparaSuperApp {
   private static final String HIST_KEY = "impara_chat_history_v1";
   private static final String LAUNCH_PICKED_KEY = "impara_launch_picked_v1";
 
+  // [CAMBIO] Claves de progreso POR IDIOMA
+  private static String xpKeyFor(int langIdx) { return XP_KEY + "_lang_" + langIdx; }
+  private static String streakKeyFor(int langIdx) { return STREAK_KEY + "_lang_" + langIdx; }
+  private static String lastDayKeyFor(int langIdx) { return LAST_DAY_KEY + "_lang_" + langIdx; }
+  private static String levelKeyFor(int langIdx) { return LEVEL_KEY + "_lang_" + langIdx; }
+
   private static final Handler UI = new Handler(Looper.getMainLooper());
   private static TextToSpeech ttsEngine;
   private static boolean ttsReady = false;
@@ -504,8 +510,18 @@ public final class ImparaSuperApp {
     refreshLangFabBadge(a);
   }
 
+  // [CAMBIO] Nivel por idioma
   private static String getLevel(MainActivity a) {
-    return a.prefs.getString(LEVEL_KEY, "A2");
+    int l = getActiveLang(a);
+    String v = a.prefs.getString(levelKeyFor(l), null);
+    if (v == null) v = a.prefs.getString(LEVEL_KEY, "A2");
+    return v;
+  }
+
+  private static String getLevelFor(MainActivity a, int langIdx) {
+    String v = a.prefs.getString(levelKeyFor(langIdx), null);
+    if (v == null) v = a.prefs.getString(LEVEL_KEY, "A2");
+    return v;
   }
 
   private static void safeRun(MainActivity a, Runnable r) {
@@ -817,7 +833,8 @@ public final class ImparaSuperApp {
       if (!(a.root instanceof ViewGroup)) return;
       ViewGroup root = (ViewGroup) a.root;
 
-      if (!launchPromptShown && !a.prefs.getBoolean(LAUNCH_PICKED_KEY, false)) {
+      // [CAMBIO] Siempre mostrar selector de idioma al abrir la app (una vez por sesión)
+      if (!launchPromptShown) {
         launchPromptShown = true;
         UI.postDelayed(() -> openLaunchLanguageWindow(a), 250L);
       }
@@ -873,15 +890,16 @@ public final class ImparaSuperApp {
     } catch (Throwable ignored) {}
   }
 
+  // [CAMBIO] Selector obligatorio al abrir: sin "Cerrar", solo eliges idioma y entras a SU ventana
   public static void openLaunchLanguageWindow(MainActivity a) {
     safeRun(a, () -> {
       ScrollView scroll = new ScrollView(a);
       LinearLayout root = dialogHeader(
-        a, "VENTANAS POR IDIOMA · AL INICIAR",
-        "Elige el idioma y su ventana completa");
+        a, "SELECCIONA TU IDIOMA · VENTANA PROPIA",
+        "¿Qué idioma quieres estudiar hoy?");
 
       TextView hint = new TextView(a);
-      hint.setText("Cada idioma tiene su propia profesora, cursos A1-C2, verbos, pizarrón y flashcards. Puedes cambiarlo cuando quieras.");
+      hint.setText("Cada idioma tiene su propia profesora, cursos A1-C2, verbos, pizarrón, progreso y flashcards independientes. Puedes cambiarlo después desde cualquier pantalla.");
       hint.setTextColor(muted(a));
       hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
       root.addView(hint, rowGap(a, 10));
@@ -897,6 +915,9 @@ public final class ImparaSuperApp {
           a.prefs.edit().putBoolean(LAUNCH_PICKED_KEY, true).apply();
           setActiveLang(a, idx);
           if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
+          a.toast("Ventana: " + LANG_FLAGS[idx] + " " + LANG_NAMES[idx]
+            + " · " + LANG_TUTORS[idx]);
+          // [CAMBIO] Abrimos SIEMPRE la ventana completa del idioma elegido
           openHubInternal(a, "", 0);
         });
         row.setBackground(roundBg(
@@ -907,9 +928,7 @@ public final class ImparaSuperApp {
 
       scroll.addView(root);
       AlertDialog d = new AlertDialog.Builder(a)
-        .setPositiveButton("Recordar mi elección", (x, y) ->
-          a.prefs.edit().putBoolean(LAUNCH_PICKED_KEY, true).apply())
-        .setNegativeButton("Cerrar", null)
+        .setCancelable(false) // [CAMBIO] No se puede cerrar sin elegir
         .create();
       holder[0] = d;
       styleDialogWindow(a, d, scroll);
@@ -1285,7 +1304,7 @@ public final class ImparaSuperApp {
             a, LANG_FLAGS[rL], txt, "Toca para reenviar", () -> {
               if (holder[0] != null) holder[0].dismiss();
               a.ask(buildPromptWithContext(
-                modeIdx[0], rL, getLevel(a), txt));
+                modeIdx[0], rL, getLevelFor(a, rL), txt));
             });
           chatList.addView(row, rowGap(a, 6));
         }
@@ -1377,7 +1396,7 @@ public final class ImparaSuperApp {
         } catch (Throwable ignored) {}
         recordActivity(a, 10);
         if (holder[0] != null) holder[0].dismiss();
-        a.ask(buildPromptWithContext(modeIdx[0], rL, getLevel(a), txt));
+        a.ask(buildPromptWithContext(modeIdx[0], rL, getLevelFor(a, rL), txt));
       });
       comp.addView(sendBtn);
 
@@ -1458,7 +1477,7 @@ public final class ImparaSuperApp {
       MainActivity a, String selectedText, int initialTab) {
     safeRun(a, () -> {
       int langIdx = getActiveLang(a);
-      String level = getLevel(a);
+      String level = getLevelFor(a, langIdx);
 
       LinearLayout outer = new LinearLayout(a);
       outer.setOrientation(LinearLayout.VERTICAL);
@@ -1528,9 +1547,10 @@ public final class ImparaSuperApp {
       s2.setMarginEnd(a.dp(5));
       LinearLayout.LayoutParams s3 = new LinearLayout.LayoutParams(0, -2, 1f);
 
+      // [CAMBIO] Estadísticas independientes por idioma
       String pLang = LANG_TUTORS[langIdx];
-      String pXp = a.prefs.getInt(STREAK_KEY, 1) + "d · "
-        + a.prefs.getInt(XP_KEY, 0) + " XP";
+      String pXp = a.prefs.getInt(streakKeyFor(langIdx), 1) + "d · "
+        + a.prefs.getInt(xpKeyFor(langIdx), 0) + " XP";
       stats.addView(buildStatPill(a, pLang, "Profesora"), s1);
       stats.addView(buildStatPill(a, pXp, "Progreso"), s2);
       stats.addView(buildStatPill(a, level, "Nivel"), s3);
@@ -1812,7 +1832,7 @@ public final class ImparaSuperApp {
     String[] mod = COURSE_MODULES[modIdx];
     String langName = LANG_NAMES[langIdx];
     String tutor = LANG_TUTORS[langIdx];
-    String level = getLevel(a);
+    String level = getLevelFor(a, langIdx);
     String key = "impara_mod_" + langIdx + "_" + modIdx;
     boolean done = a.prefs.getBoolean(key, false);
 
@@ -1847,7 +1867,7 @@ public final class ImparaSuperApp {
       a, done ? "✓" : "○", mTitle,
       "Actualiza tu progreso en " + langName, () -> {
         a.prefs.edit().putBoolean(key, !done).apply();
-        if (!done) recordActivity(a, 25);
+        if (!done) recordActivityFor(a, langIdx, 25);
         dismiss.run();
         a.toast(!done ? "Módulo completado (+25 XP)" : "Marcado pendiente");
       }), rowGap(a, 0));
@@ -1866,7 +1886,7 @@ public final class ImparaSuperApp {
       a, "Ej: Inglés Bar Attendant, Indonesio Crucero...", "");
     box.addView(topicEt, rowGap(a, 10));
 
-    final String[] chosenLvl = { getLevel(a) };
+    final String[] chosenLvl = { getLevelFor(a, curL) };
     LinearLayout lvlRow = new LinearLayout(a);
     lvlRow.setOrientation(LinearLayout.HORIZONTAL);
     final TextView[] lBtns = new TextView[LEVELS_ALL.length];
@@ -2135,7 +2155,7 @@ public final class ImparaSuperApp {
   }
 
   private static void showVerbDetail(MainActivity a, String[] v, int langIdx) {
-    recordActivity(a, 5);
+    recordActivityFor(a, langIdx, 5);
     int safeL = Math.max(0, Math.min(langIdx, LANG_NAMES.length - 1));
     String langName = LANG_NAMES[safeL];
     String thirdLabel = (safeL == 2)
@@ -2215,7 +2235,7 @@ public final class ImparaSuperApp {
                   try {
                     c.put("box", 3);
                     a.prefs.edit().putString(FLASH_KEY, arr.toString()).apply();
-                    recordActivity(a, 10);
+                    recordActivityFor(a, l, 10);
                     a.toast("Marcada como Dominada");
                   } catch (Throwable ignored) {}
                 })
@@ -2223,7 +2243,7 @@ public final class ImparaSuperApp {
                   try {
                     c.put("box", 2);
                     a.prefs.edit().putString(FLASH_KEY, arr.toString()).apply();
-                    recordActivity(a, 5);
+                    recordActivityFor(a, l, 5);
                     a.toast("En repaso");
                   } catch (Throwable ignored) {}
                 })
@@ -2323,16 +2343,18 @@ public final class ImparaSuperApp {
 
   private static void openLevelSelector(MainActivity a, Runnable onDone) {
     LinearLayout box = dialogHeader(
-      a, "NIVEL DE ESTUDIO", "Elige tu nivel (A1 a C2)");
+      a, "NIVEL DE ESTUDIO · " + LANG_FLAGS[getActiveLang(a)],
+      "Elige tu nivel para " + LANG_NAMES[getActiveLang(a)]);
     final AlertDialog[] holder = new AlertDialog[1];
-    String cur = getLevel(a);
+    int curL = getActiveLang(a);
+    String cur = getLevelFor(a, curL);
     for (String lv : LEVELS_ALL) {
       String lbl = "Nivel " + lv + (lv.equals(cur) ? " · Activo" : "");
       View r = buildOptionRow(
         a, lv, lbl, "Ajusta explicaciones y ejercicios", () -> {
-          a.prefs.edit().putString(LEVEL_KEY, lv).apply();
+          a.prefs.edit().putString(levelKeyFor(curL), lv).apply();
           if (holder[0] != null) holder[0].dismiss();
-          a.toast("Nivel activo: " + lv);
+          a.toast("Nivel de " + LANG_NAMES[curL] + ": " + lv);
           if (onDone != null) onDone.run();
         });
       if (lv.equals(cur)) {
@@ -2417,8 +2439,8 @@ public final class ImparaSuperApp {
       .setPositiveButton("Copiar respaldo", (x, y) -> {
         try {
           JSONObject bk = new JSONObject();
-          bk.put("xp", a.prefs.getInt(XP_KEY, 0));
-          bk.put("streak", a.prefs.getInt(STREAK_KEY, 1));
+          bk.put("xp", a.prefs.getInt(xpKeyFor(getActiveLang(a)), 0));
+          bk.put("streak", a.prefs.getInt(streakKeyFor(getActiveLang(a)), 1));
           bk.put("flash", a.prefs.getString(FLASH_KEY, "[]"));
           bk.put("rooms", a.prefs.getString(ROOMS_KEY, "[]"));
           ClipboardManager cm = (ClipboardManager)
@@ -2433,8 +2455,9 @@ public final class ImparaSuperApp {
         try {
           JSONObject bk = new JSONObject(et.getText().toString().trim());
           SharedPreferences.Editor ed = a.prefs.edit();
-          if (bk.has("xp")) ed.putInt(XP_KEY, bk.optInt("xp"));
-          if (bk.has("streak")) ed.putInt(STREAK_KEY, bk.optInt("streak"));
+          int curL = getActiveLang(a);
+          if (bk.has("xp")) ed.putInt(xpKeyFor(curL), bk.optInt("xp"));
+          if (bk.has("streak")) ed.putInt(streakKeyFor(curL), bk.optInt("streak"));
           if (bk.has("flash")) ed.putString(FLASH_KEY, bk.optString("flash"));
           if (bk.has("rooms")) ed.putString(ROOMS_KEY, bk.optString("rooms"));
           ed.apply();
@@ -2448,21 +2471,29 @@ public final class ImparaSuperApp {
     styleDialogWindow(a, d, box);
   }
 
+  // [CAMBIO] Progreso guardado por idioma
   public static void recordActivity(MainActivity a, int gainedXp) {
+    recordActivityFor(a, getActiveLang(a), gainedXp);
+  }
+
+  public static void recordActivityFor(MainActivity a, int langIdx, int gainedXp) {
     try {
       SharedPreferences prefs = a.prefs;
       int today = Calendar.getInstance().get(Calendar.DAY_OF_YEAR);
-      int last = prefs.getInt(LAST_DAY_KEY, -1);
-      int streak = prefs.getInt(STREAK_KEY, 0);
+      String lastKey = lastDayKeyFor(langIdx);
+      String streakKey = streakKeyFor(langIdx);
+      String xpKey = xpKeyFor(langIdx);
+      int last = prefs.getInt(lastKey, -1);
+      int streak = prefs.getInt(streakKey, 0);
       if (last != today) {
         streak = (last == today - 1) ? streak + 1 : 1;
         prefs.edit()
-          .putInt(LAST_DAY_KEY, today)
-          .putInt(STREAK_KEY, streak)
+          .putInt(lastKey, today)
+          .putInt(streakKey, streak)
           .apply();
       }
-      int nextXp = prefs.getInt(XP_KEY, 0) + Math.max(0, gainedXp);
-      prefs.edit().putInt(XP_KEY, nextXp).apply();
+      int nextXp = prefs.getInt(xpKey, 0) + Math.max(0, gainedXp);
+      prefs.edit().putInt(xpKey, nextXp).apply();
     } catch (Throwable ignored) {}
   }
 }
