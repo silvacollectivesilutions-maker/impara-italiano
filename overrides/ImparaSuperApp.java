@@ -35,7 +35,7 @@ public final class ImparaSuperApp {
   private static final int STROKE_SUBTLE = 0x22FFFFFF;
   private static final String FAB_TAG = "impara_studio_fab_bar_2026";
   private static final String LANG_FAB_TAG = "impara_studio_lang_chip";
-
+  private static final String HOME_BAR_TAG = "impara_home_lang_bar_2026";
   private static final String THEME_KEY = "impara_theme_2026";
   private static final String LANG_KEY = "impara_active_lang_v2";
   private static final String LEVEL_KEY = "impara_level_v2";
@@ -806,9 +806,15 @@ public final class ImparaSuperApp {
 
   public static void attachStudioFab(MainActivity a) {
     try {
-      if (a == null || a.root == null || a.page != 1) return;
+      if (a == null || a.root == null) return;
       if (!(a.root instanceof ViewGroup)) return;
       ViewGroup root = (ViewGroup) a.root;
+
+      if (a.page == 0) {
+        attachHomeLangBar(a, root);
+        return;
+      }
+      if (a.page != 1) return;
       if (root.findViewWithTag(FAB_TAG) != null) {
         refreshLangFabBadge(a);
         return;
@@ -849,6 +855,53 @@ public final class ImparaSuperApp {
         root.addView(bar, flp);
       } else {
         root.addView(bar);
+      }
+    } catch (Throwable ignored) {}
+  }
+
+  private static void attachHomeLangBar(MainActivity a, ViewGroup root) {
+    try {
+      if (root.findViewWithTag(HOME_BAR_TAG) != null) return;
+
+      HorizontalScrollView scroll = new HorizontalScrollView(a);
+      scroll.setTag(HOME_BAR_TAG);
+      scroll.setHorizontalScrollBarEnabled(false);
+      scroll.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
+
+      LinearLayout strip = new LinearLayout(a);
+      strip.setOrientation(LinearLayout.HORIZONTAL);
+      strip.setGravity(Gravity.CENTER_VERTICAL);
+
+      int curL = getActiveLang(a);
+      for (int i = 0; i < LANG_CODES.length; i++) {
+        final int idx = i;
+        boolean active = (i == curL);
+        String label = LANG_FLAGS[i] + " " + LANG_NAMES[i];
+        TextView chip = chipBtn(a, label, active, () -> {
+          setActiveLang(a, idx);
+          View old = root.findViewWithTag(HOME_BAR_TAG);
+          if (old != null && old.getParent() instanceof ViewGroup) {
+            ((ViewGroup) old.getParent()).removeView(old);
+          }
+          attachHomeLangBar(a, root);
+          a.toast(LANG_FLAGS[idx] + " " + LANG_NAMES[idx] + " activo");
+          openHub(a, "");
+        });
+        chip.setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+        clp.setMarginEnd(a.dp(6));
+        strip.addView(chip, clp);
+      }
+
+      scroll.addView(strip);
+
+      if (root instanceof FrameLayout) {
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+          -1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        flp.setMargins(0, 0, 0, a.dp(74));
+        root.addView(scroll, flp);
+      } else {
+        root.addView(scroll);
       }
     } catch (Throwable ignored) {}
   }
