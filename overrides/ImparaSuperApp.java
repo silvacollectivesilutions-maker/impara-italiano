@@ -46,11 +46,13 @@ public final class ImparaSuperApp {
   private static final String ROOMS_KEY = "impara_free_rooms_v3";
   private static final String ACTIVE_ROOM_KEY = "impara_active_room_id_v2";
   private static final String HIST_KEY = "impara_chat_history_v1";
+  private static final String LAUNCH_PICKED_KEY = "impara_launch_picked_v1";
 
   private static final Handler UI = new Handler(Looper.getMainLooper());
   private static TextToSpeech ttsEngine;
   private static boolean ttsReady = false;
   private static long lastSpeakTs = 0L;
+  private static boolean launchPromptShown = false;
 
   private static final String[] THEME_NAMES = {
     "Obsidiana & Oro Champagne",
@@ -99,15 +101,19 @@ public final class ImparaSuperApp {
     "Español", "Italiano", "Inglés", "Francés",
     "Portugués", "Alemán", "Indonesio", "Filipino"
   };
+  private static final String[] LANG_TUTORS = {
+    "Sofía IA", "Sofía", "Emma", "Camille",
+    "Clara", "Lena", "Sari", "Maya"
+  };
   private static final String[] LANG_DESCS = {
-    "Asistente IA libre tipo Gemini y apoyo a bordo",
-    "Voz offline de Sofía, verbos y shadowing",
-    "Bar Attendant / Bar Boy VIP y servicio 5 estrellas",
-    "Hospitalidad, turismo y servicio de barra",
-    "Comunicación diaria, Brasil/Portugal y viajes",
-    "Vocabulario práctico, servicio a bordo y estructura",
-    "Bahasa Indonesia · Compañeros de barco y barra",
-    "Tagalo / Filipino · Compañeros de crucero y charla"
+    "Ventana IA Libre · Asistente tipo Gemini y apoyo a bordo",
+    "Ventana Italiano · Sofía, cursos A1-C2, verbos y audio",
+    "Ventana Inglés · Emma, Bar Attendant VIP y cursos",
+    "Ventana Francés · Camille, hospitalidad y cursos",
+    "Ventana Portugués · Clara, comunicación y cursos",
+    "Ventana Alemán · Lena, servicio a bordo y cursos",
+    "Ventana Indonesio · Sari, compañeros de barco y barra",
+    "Ventana Filipino · Maya, tripulación y charla"
   };
 
   private static final String[][] DAILY_LESSONS = {
@@ -158,7 +164,7 @@ public final class ImparaSuperApp {
       "¡Buenas noches! ¿Qué le gustaría beber al señor?",
       "bó-a nói-chi, u ki u se-ñór gos-ta-rí-a yi be-bér",
       "Já preparo o seu drinque agora mesmo!",
-      "¡Ya preparo su bebida ahora mismo!",
+      "¡Ya preparo su bebida agora mismo!",
       "ya pre-pá-ru u séu drín-ki a-gó-ra méz-mu"
     },
     {
@@ -494,6 +500,7 @@ public final class ImparaSuperApp {
   public static void setActiveLang(MainActivity a, int idx) {
     int safe = (idx >= 0 && idx < LANG_CODES.length) ? idx : 1;
     a.prefs.edit().putInt(LANG_KEY, safe).apply();
+    ensureRoomForLang(a, safe, 3);
     refreshLangFabBadge(a);
   }
 
@@ -810,6 +817,11 @@ public final class ImparaSuperApp {
       if (!(a.root instanceof ViewGroup)) return;
       ViewGroup root = (ViewGroup) a.root;
 
+      if (!launchPromptShown && !a.prefs.getBoolean(LAUNCH_PICKED_KEY, false)) {
+        launchPromptShown = true;
+        UI.postDelayed(() -> openLaunchLanguageWindow(a), 250L);
+      }
+
       if (a.page == 0) {
         attachHomeLangBar(a, root);
         return;
@@ -826,19 +838,21 @@ public final class ImparaSuperApp {
       bar.setGravity(Gravity.CENTER_VERTICAL);
       bar.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
 
+      int curL = getActiveLang(a);
+      String tutorLbl = LANG_FLAGS[curL] + " " + LANG_TUTORS[curL];
       TextView btnFree = chipBtn(
-        a, "✦ IA Libre", true, () -> openFreeAiHub(a));
+        a, tutorLbl, true, () -> openFreeAiHub(a));
       btnFree.setPadding(a.dp(11), a.dp(8), a.dp(11), a.dp(8));
       LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(-2, -2);
       lp1.setMarginEnd(a.dp(6));
       bar.addView(btnFree, lp1);
 
-      int curL = getActiveLang(a);
       String lTxt = LANG_FLAGS[curL] + " " + LANG_CODES[curL];
       TextView btnLang = chipBtn(
-        a, lTxt, false, () -> openLanguageSelector(a, null));
+        a, lTxt, false, () -> openLanguageSelector(a, () -> openHub(a, "")));
       btnLang.setTag(LANG_FAB_TAG);
-      btnLang.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8));
+      btnLang.setPadding(a.dp(11), a.dp(8), a.dp(11), a.dp(8));
+      btnLang.setBackground(roundBg(a, bgBadge(a), accent(a), 999));
       LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-2, -2);
       lp2.setMarginEnd(a.dp(6));
       bar.addView(btnLang, lp2);
@@ -857,6 +871,49 @@ public final class ImparaSuperApp {
         root.addView(bar);
       }
     } catch (Throwable ignored) {}
+  }
+
+  public static void openLaunchLanguageWindow(MainActivity a) {
+    safeRun(a, () -> {
+      ScrollView scroll = new ScrollView(a);
+      LinearLayout root = dialogHeader(
+        a, "VENTANAS POR IDIOMA · AL INICIAR",
+        "Elige el idioma y su ventana completa");
+
+      TextView hint = new TextView(a);
+      hint.setText("Cada idioma tiene su propia profesora, cursos A1-C2, verbos, pizarrón y flashcards. Puedes cambiarlo cuando quieras.");
+      hint.setTextColor(muted(a));
+      hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+      root.addView(hint, rowGap(a, 10));
+
+      final AlertDialog[] holder = new AlertDialog[1];
+      int cur = getActiveLang(a);
+
+      for (int i = 0; i < LANG_CODES.length; i++) {
+        final int idx = i;
+        boolean active = (i == cur);
+        String title = LANG_FLAGS[i] + " " + LANG_NAMES[i] + " · " + LANG_TUTORS[i];
+        View row = buildOptionRow(a, LANG_CODES[i], title, LANG_DESCS[i], () -> {
+          a.prefs.edit().putBoolean(LAUNCH_PICKED_KEY, true).apply();
+          setActiveLang(a, idx);
+          if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
+          openHubInternal(a, "", 0);
+        });
+        row.setBackground(roundBg(
+          a, active ? bgBadge(a) : bgCard(a),
+          active ? accent(a) : STROKE_SUBTLE, 16));
+        root.addView(row, rowGap(a, 7));
+      }
+
+      scroll.addView(root);
+      AlertDialog d = new AlertDialog.Builder(a)
+        .setPositiveButton("Recordar mi elección", (x, y) ->
+          a.prefs.edit().putBoolean(LAUNCH_PICKED_KEY, true).apply())
+        .setNegativeButton("Cerrar", null)
+        .create();
+      holder[0] = d;
+      styleDialogWindow(a, d, scroll);
+    });
   }
 
   private static void attachHomeLangBar(MainActivity a, ViewGroup root) {
@@ -884,8 +941,8 @@ public final class ImparaSuperApp {
             ((ViewGroup) old.getParent()).removeView(old);
           }
           attachHomeLangBar(a, root);
-          a.toast(LANG_FLAGS[idx] + " " + LANG_NAMES[idx] + " activo");
-          openHub(a, "");
+          a.toast(LANG_FLAGS[idx] + " " + LANG_NAMES[idx] + " · " + LANG_TUTORS[idx]);
+          openHubInternal(a, "", 0);
         });
         chip.setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
@@ -932,32 +989,60 @@ public final class ImparaSuperApp {
     safeRun(a, () -> {
       ScrollView scroll = new ScrollView(a);
       LinearLayout root = dialogHeader(
-        a, "IDIOMA ACTIVO", "Elige tu idioma de estudio");
+        a, "VENTANA ACTIVA · " + getLevel(a), "Cambiar idioma y ventana");
       final AlertDialog[] holder = new AlertDialog[1];
       int cur = getActiveLang(a);
 
       for (int i = 0; i < LANG_CODES.length; i++) {
         final int idx = i;
-        String label = LANG_NAMES[i] + (i == cur ? " · Activo" : "");
+        boolean active = (i == cur);
+        String label = LANG_NAMES[i] + " · " + LANG_TUTORS[i]
+          + (active ? " · Activo" : "");
         View row = buildOptionRow(
-          a, LANG_FLAGS[i], label, LANG_DESCS[i], () -> {
+          a, LANG_CODES[i], label, LANG_DESCS[i], () -> {
             setActiveLang(a, idx);
             if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
-            a.toast("Idioma: " + LANG_FLAGS[idx] + " " + LANG_NAMES[idx]);
+            a.toast("Ventana: " + LANG_FLAGS[idx] + " " + LANG_NAMES[idx]);
             if (onDone != null) onDone.run();
           });
-        if (i == cur) {
-          row.setBackground(roundBg(a, bgBadge(a), accent(a), 14));
+        row.setPadding(a.dp(13), a.dp(12), a.dp(13), a.dp(12));
+        if (active) {
+          row.setBackground(roundBg(a, bgBadge(a), accent(a), 16));
+        } else {
+          row.setBackground(roundBg(a, bgCard(a), STROKE_SUBTLE, 16));
         }
-        root.addView(row, rowGap(a, 7));
+        root.addView(row, rowGap(a, 8));
       }
 
       scroll.addView(root);
       AlertDialog d = new AlertDialog.Builder(a)
+        .setNeutralButton("Preguntar al abrir", (x, y) -> {
+          a.prefs.edit().putBoolean(LAUNCH_PICKED_KEY, false).apply();
+          a.toast("Se mostrará el selector al abrir");
+        })
         .setNegativeButton("Cerrar", null).create();
       holder[0] = d;
       styleDialogWindow(a, d, scroll);
     });
+  }
+
+  private static void ensureRoomForLang(MainActivity a, int langIdx, int mode) {
+    try {
+      JSONArray rooms = loadFreeRooms(a);
+      String targetId = "room_lang_" + langIdx;
+      for (int i = 0; i < rooms.length(); i++) {
+        JSONObject r = rooms.optJSONObject(i);
+        if (r != null && (targetId.equals(r.optString("id"))
+            || r.optInt("lang", -1) == langIdx)) {
+          a.prefs.edit().putString(ACTIVE_ROOM_KEY, r.optString("id")).apply();
+          return;
+        }
+      }
+      String name = (langIdx == 0) ? "IA Libre" : LANG_NAMES[langIdx];
+      rooms.put(makeRoom(targetId, name, langIdx, mode));
+      saveFreeRooms(a, rooms);
+      a.prefs.edit().putString(ACTIVE_ROOM_KEY, targetId).apply();
+    } catch (Throwable ignored) {}
   }
 
   private static JSONArray loadFreeRooms(MainActivity a) {
@@ -970,14 +1055,14 @@ public final class ImparaSuperApp {
     } catch (Throwable ignored) {}
     JSONArray defaults = new JSONArray();
     try {
-      defaults.put(makeRoom("room_free", "IA Libre", 0, 0));
-      defaults.put(makeRoom("room_it", "Italiano", 1, 3));
-      defaults.put(makeRoom("room_en", "Inglés Bar", 2, 2));
-      defaults.put(makeRoom("room_de", "Alemán", 5, 3));
-      defaults.put(makeRoom("room_fr", "Francés", 3, 3));
-      defaults.put(makeRoom("room_pt", "Portugués", 4, 3));
-      defaults.put(makeRoom("room_id", "Indonesio", 6, 3));
-      defaults.put(makeRoom("room_tl", "Filipino", 7, 3));
+      defaults.put(makeRoom("room_lang_0", "IA Libre", 0, 0));
+      defaults.put(makeRoom("room_lang_1", "Italiano", 1, 3));
+      defaults.put(makeRoom("room_lang_2", "Inglés", 2, 2));
+      defaults.put(makeRoom("room_lang_3", "Francés", 3, 3));
+      defaults.put(makeRoom("room_lang_4", "Portugués", 4, 3));
+      defaults.put(makeRoom("room_lang_5", "Alemán", 5, 3));
+      defaults.put(makeRoom("room_lang_6", "Indonesio", 6, 3));
+      defaults.put(makeRoom("room_lang_7", "Filipino", 7, 3));
       saveFreeRooms(a, defaults);
     } catch (Throwable ignored) {}
     return defaults;
@@ -1015,7 +1100,8 @@ public final class ImparaSuperApp {
         JSONObject r = rooms.optJSONObject(i);
         if (r != null && name.equalsIgnoreCase(r.optString("name"))) {
           a.prefs.edit().putString(ACTIVE_ROOM_KEY, r.optString("id")).apply();
-          setActiveLang(a, lang);
+          a.prefs.edit().putInt(LANG_KEY, lang).apply();
+          refreshLangFabBadge(a);
           return;
         }
       }
@@ -1023,7 +1109,8 @@ public final class ImparaSuperApp {
       rooms.put(makeRoom(id, name, lang, mode));
       saveFreeRooms(a, rooms);
       a.prefs.edit().putString(ACTIVE_ROOM_KEY, id).apply();
-      setActiveLang(a, lang);
+      a.prefs.edit().putInt(LANG_KEY, lang).apply();
+      refreshLangFabBadge(a);
     } catch (Throwable ignored) {}
   }
 
@@ -1031,22 +1118,23 @@ public final class ImparaSuperApp {
       int modeIdx, int langIdx, String level, String userMsg) {
     int safe = Math.max(0, Math.min(langIdx, LANG_NAMES.length - 1));
     String langName = LANG_NAMES[safe];
+    String tutor = LANG_TUTORS[safe];
     String role;
     switch (modeIdx) {
       case 1:
         role = "[MODO CURSO " + langName.toUpperCase(Locale.ROOT) + " "
-          + level + " · Explica en español con pronunciación fácil] ";
+          + level + " · Profesora " + tutor + "] ";
         break;
       case 2:
         role = "[MODO BAR ATTENDANT / BAR BOY · " + langName + " "
-          + level + " · Respuesta directa de barra de crucero y VIP] ";
+          + level + " · " + tutor + "] ";
         break;
       case 3:
-        role = "[MODO PROFESORA DE " + langName.toUpperCase(Locale.ROOT)
-          + " (" + level + ") · Enseña y corrige en español] ";
+        role = "[PROFESORA " + tutor.toUpperCase(Locale.ROOT) + " DE "
+          + langName.toUpperCase(Locale.ROOT) + " (" + level + ")] ";
         break;
       default:
-        role = "[MODO IA LIBRE TIPO GEMINI · Responde en español claro] ";
+        role = "[MODO IA LIBRE TIPO GEMINI · " + tutor + "] ";
         break;
     }
     return role + userMsg;
@@ -1064,6 +1152,7 @@ public final class ImparaSuperApp {
 
   private static void openFreeAiWithPreset(MainActivity a, String preset) {
     safeRun(a, () -> {
+      ensureRoomForLang(a, getActiveLang(a), 3);
       final JSONArray[] roomsRef = { loadFreeRooms(a) };
       final int[] roomIdx = { findActiveRoomIdx(a, roomsRef[0]) };
       JSONObject initRoom = roomsRef[0].optJSONObject(roomIdx[0]);
@@ -1081,24 +1170,24 @@ public final class ImparaSuperApp {
       LinearLayout head = new LinearLayout(a);
       head.setOrientation(LinearLayout.VERTICAL);
 
+      int curL = getActiveLang(a);
       TextView tag = new TextView(a);
-      tag.setText("SOFÍA IA · VENTANAS INDEPENDIENTES");
+      tag.setText("VENTANA · " + LANG_NAMES[curL].toUpperCase(Locale.ROOT));
       tag.setTextColor(accent(a));
       tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
       tag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
       head.addView(tag);
 
       TextView title = new TextView(a);
-      title.setText("Profesora + IA Libre");
+      title.setText(LANG_TUTORS[curL] + " · Chat Independiente");
       title.setTextColor(INK);
       title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
       title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
       head.addView(title);
       topRow.addView(head, new LinearLayout.LayoutParams(0, -2, 1f));
 
-      int curL = getActiveLang(a);
       TextView langChip = chipBtn(
-        a, LANG_FLAGS[curL] + " " + LANG_NAMES[curL], false, () -> {});
+        a, LANG_FLAGS[curL] + " " + LANG_CODES[curL], false, () -> {});
       topRow.addView(langChip, new LinearLayout.LayoutParams(-2, -2));
       outer.addView(topRow, rowGap(a, 8));
 
@@ -1124,7 +1213,7 @@ public final class ImparaSuperApp {
       comp.setOrientation(LinearLayout.HORIZONTAL);
       comp.setGravity(Gravity.CENTER_VERTICAL);
       EditText input = styledInput(
-        a, "Pregúntale a Sofía o pide un curso A1-C2...", preset);
+        a, "Escribe a " + LANG_TUTORS[curL] + "...", preset);
       LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, -2, 1f);
       ilp.setMarginEnd(a.dp(6));
       comp.addView(input, ilp);
@@ -1178,9 +1267,9 @@ public final class ImparaSuperApp {
         if (msgs == null || msgs.length() == 0) {
           TextView empty = new TextView(a);
           empty.setText("Ventana: " + LANG_FLAGS[rL] + " "
-            + r.optString("name")
+            + LANG_NAMES[rL] + " · " + LANG_TUTORS[rL]
             + "\n\n• Escribe abajo y toca Enviar.\n"
-            + "• Tu progreso de Italiano queda 100% protegido.");
+            + "• Historial separado por idioma.");
           empty.setTextColor(muted(a));
           empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
           empty.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
@@ -1193,7 +1282,7 @@ public final class ImparaSuperApp {
           if (m == null) continue;
           String txt = m.optString("t");
           View row = buildOptionRow(
-            a, LANG_FLAGS[rL], txt, "Toca para reenviar a Sofía", () -> {
+            a, LANG_FLAGS[rL], txt, "Toca para reenviar", () -> {
               if (holder[0] != null) holder[0].dismiss();
               a.ask(buildPromptWithContext(
                 modeIdx[0], rL, getLevel(a), txt));
@@ -1218,8 +1307,11 @@ public final class ImparaSuperApp {
               ACTIVE_ROOM_KEY, r.optString("id")).apply();
             modeIdx[0] = Math.max(
               0, Math.min(r.optInt("mode", 0), FREE_MODES.length - 1));
-            setActiveLang(a, rL);
-            langChip.setText(LANG_FLAGS[rL] + " " + LANG_NAMES[rL]);
+            a.prefs.edit().putInt(LANG_KEY, rL).apply();
+            refreshLangFabBadge(a);
+            tag.setText("VENTANA · " + LANG_NAMES[rL].toUpperCase(Locale.ROOT));
+            title.setText(LANG_TUTORS[rL] + " · Chat Independiente");
+            langChip.setText(LANG_FLAGS[rL] + " " + LANG_CODES[rL]);
             refreshModes[0].run();
             renderRooms[0].run();
             renderMsgs[0].run();
@@ -1230,15 +1322,18 @@ public final class ImparaSuperApp {
           roomsBar.addView(tab, lp);
         }
         TextView addBtn = chipBtn(
-          a, "+ Nuevo", false, () -> openNewRoomDialog(a, () -> {
+          a, "+ Nueva", false, () -> openNewRoomDialog(a, () -> {
             roomsRef[0] = loadFreeRooms(a);
             roomIdx[0] = findActiveRoomIdx(a, roomsRef[0]);
             JSONObject sel = roomsRef[0].optJSONObject(roomIdx[0]);
             if (sel != null) {
               modeIdx[0] = sel.optInt("mode", 1);
               int selL = sel.optInt("lang", getActiveLang(a));
-              setActiveLang(a, selL);
-              langChip.setText(LANG_FLAGS[selL] + " " + LANG_NAMES[selL]);
+              a.prefs.edit().putInt(LANG_KEY, selL).apply();
+              refreshLangFabBadge(a);
+              tag.setText("VENTANA · " + LANG_NAMES[selL].toUpperCase(Locale.ROOT));
+              title.setText(LANG_TUTORS[selL] + " · Chat Independiente");
+              langChip.setText(LANG_FLAGS[selL] + " " + LANG_CODES[selL]);
             }
             refreshModes[0].run();
             renderRooms[0].run();
@@ -1249,14 +1344,11 @@ public final class ImparaSuperApp {
 
       langChip.setOnClickListener(v -> openLanguageSelector(a, () -> {
         int newL = getActiveLang(a);
-        langChip.setText(LANG_FLAGS[newL] + " " + LANG_NAMES[newL]);
-        try {
-          JSONObject r = roomsRef[0].optJSONObject(roomIdx[0]);
-          if (r != null) {
-            r.put("lang", newL);
-            saveFreeRooms(a, roomsRef[0]);
-          }
-        } catch (Throwable ignored) {}
+        tag.setText("VENTANA · " + LANG_NAMES[newL].toUpperCase(Locale.ROOT));
+        title.setText(LANG_TUTORS[newL] + " · Chat Independiente");
+        langChip.setText(LANG_FLAGS[newL] + " " + LANG_CODES[newL]);
+        roomsRef[0] = loadFreeRooms(a);
+        roomIdx[0] = findActiveRoomIdx(a, roomsRef[0]);
         renderRooms[0].run();
         renderMsgs[0].run();
       }));
@@ -1298,6 +1390,7 @@ public final class ImparaSuperApp {
       renderMsgs[0].run();
 
       AlertDialog d = new AlertDialog.Builder(a)
+        .setPositiveButton("Estudio " + LANG_CODES[curL], (x, y) -> openHub(a, ""))
         .setNeutralButton("Pizarrón", (x, y) -> openWhiteboard(a))
         .setNegativeButton("Cerrar", null)
         .create();
@@ -1383,28 +1476,49 @@ public final class ImparaSuperApp {
       hCol.setOrientation(LinearLayout.VERTICAL);
 
       TextView hTag = new TextView(a);
-      hTag.setText("IMPARA ENTERPRISE 2026");
+      hTag.setText("VENTANA · " + LANG_NAMES[langIdx].toUpperCase(Locale.ROOT)
+        + " · " + LANG_TUTORS[langIdx].toUpperCase(Locale.ROOT));
       hTag.setTextColor(accent(a));
       hTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
       hTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
       hCol.addView(hTag);
 
       TextView hTitle = new TextView(a);
-      hTitle.setText("Plan y Estudio");
+      hTitle.setText(LANG_FLAGS[langIdx] + " " + LANG_NAMES[langIdx]);
       hTitle.setTextColor(INK);
       hTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
       hTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
       hCol.addView(hTitle);
       headRow.addView(hCol, new LinearLayout.LayoutParams(0, -2, 1f));
 
-      String lBtnTxt = LANG_FLAGS[langIdx] + " " + LANG_NAMES[langIdx];
-      TextView langQuickBtn = chipBtn(a, lBtnTxt, false, () -> {
+      TextView langQuickBtn = chipBtn(a, "Cambiar ▾", false, () -> {
         dismiss.run();
         openLanguageSelector(
           a, () -> openHubInternal(a, selectedText, initialTab));
       });
       headRow.addView(langQuickBtn);
-      outer.addView(headRow, rowGap(a, 8));
+      outer.addView(headRow, rowGap(a, 6));
+
+      HorizontalScrollView winStrip = new HorizontalScrollView(a);
+      winStrip.setHorizontalScrollBarEnabled(false);
+      LinearLayout winRow = new LinearLayout(a);
+      winRow.setOrientation(LinearLayout.HORIZONTAL);
+      for (int i = 0; i < LANG_CODES.length; i++) {
+        final int idx = i;
+        boolean on = (i == langIdx);
+        TextView chip = chipBtn(
+          a, LANG_FLAGS[i] + " " + LANG_CODES[i], on, () -> {
+            setActiveLang(a, idx);
+            dismiss.run();
+            openHubInternal(a, selectedText, initialTab);
+          });
+        chip.setPadding(a.dp(10), a.dp(6), a.dp(10), a.dp(6));
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-2, -2);
+        wlp.setMarginEnd(a.dp(5));
+        winRow.addView(chip, wlp);
+      }
+      winStrip.addView(winRow);
+      outer.addView(winStrip, rowGap(a, 8));
 
       LinearLayout stats = new LinearLayout(a);
       stats.setOrientation(LinearLayout.HORIZONTAL);
@@ -1414,10 +1528,10 @@ public final class ImparaSuperApp {
       s2.setMarginEnd(a.dp(5));
       LinearLayout.LayoutParams s3 = new LinearLayout.LayoutParams(0, -2, 1f);
 
-      String pLang = LANG_FLAGS[langIdx] + " " + LANG_CODES[langIdx];
+      String pLang = LANG_TUTORS[langIdx];
       String pXp = a.prefs.getInt(STREAK_KEY, 1) + "d · "
         + a.prefs.getInt(XP_KEY, 0) + " XP";
-      stats.addView(buildStatPill(a, pLang, "Idioma"), s1);
+      stats.addView(buildStatPill(a, pLang, "Profesora"), s1);
       stats.addView(buildStatPill(a, pXp, "Progreso"), s2);
       stats.addView(buildStatPill(a, level, "Nivel"), s3);
       outer.addView(stats, rowGap(a, 8));
@@ -1478,12 +1592,20 @@ public final class ImparaSuperApp {
           });
         bodyContainer.addView(buildTwoColRow(a, tDaily, tBoard), rowGap(a, 8));
 
+        View chatRow = buildOptionRow(a, LANG_FLAGS[curL],
+          "Hablar con " + LANG_TUTORS[curL],
+          "Ventana independiente de " + LANG_NAMES[curL], () -> {
+            dismiss.run();
+            openFreeAiHub(a);
+          });
+        chatRow.setBackground(roundBg(a, bgBadge(a), accent(a), 14));
+        bodyContainer.addView(chatRow, rowGap(a, 8));
+
         View createRow = buildOptionRow(a, "✦", "Crear Curso Planeado (A1–C2)",
-          "Sofía arma un temario de 6 módulos en su ventana", () -> {
+          LANG_TUTORS[curL] + " arma un temario de 6 módulos", () -> {
             dismiss.run();
             openCustomCourseCreator(a);
           });
-        createRow.setBackground(roundBg(a, bgBadge(a), accent(a), 14));
         bodyContainer.addView(createRow, rowGap(a, 8));
 
         for (int i = 0; i < COURSE_MODULES.length; i++) {
@@ -1543,7 +1665,7 @@ public final class ImparaSuperApp {
         bodyContainer.removeAllViews();
 
         View tFree = buildGridTile(
-          a, "✦", "Ventanas IA Libre", "Profesora + Gemini", () -> {
+          a, "✦", "Ventanas IA Libre", LANG_TUTORS[langIdx] + " + Gemini", () -> {
             dismiss.run();
             openFreeAiHub(a);
           });
@@ -1571,8 +1693,8 @@ public final class ImparaSuperApp {
         bodyContainer.removeAllViews();
         int curL = getActiveLang(a);
         bodyContainer.addView(buildOptionRow(
-          a, LANG_FLAGS[curL], "Idioma activo: " + LANG_NAMES[curL],
-          "IT, EN, FR, PT, DE, ID y TL", () -> {
+          a, LANG_FLAGS[curL], "Ventana activa: " + LANG_NAMES[curL],
+          "Profesora: " + LANG_TUTORS[curL] + " · Cambiar idioma", () -> {
             dismiss.run();
             openLanguageSelector(
               a, () -> openHubInternal(a, selectedText, 3));
@@ -1641,7 +1763,7 @@ public final class ImparaSuperApp {
 
     scroll.addView(box);
     AlertDialog dialog = new AlertDialog.Builder(a)
-      .setPositiveButton("Practicar con Sofía", (x, y) -> {
+      .setPositiveButton("Practicar con " + LANG_TUTORS[l], (x, y) -> {
         recordActivity(a, 20);
         String p = "Dame una práctica guiada de '" + d[0]
           + "' en " + LANG_NAMES[l] + " nivel " + getLevel(a);
@@ -1675,7 +1797,7 @@ public final class ImparaSuperApp {
         a.prefs.edit().putString(key, et.getText().toString()).apply();
         a.toast("Pizarrón guardado");
       })
-      .setNeutralButton("Explicar con Sofía", (x, y) -> {
+      .setNeutralButton("Explicar con " + LANG_TUTORS[l], (x, y) -> {
         String p = "Explícame con ejemplos estas notas de "
           + LANG_NAMES[l] + ":\n" + et.getText().toString();
         openFreeAiInRoom(a, LANG_NAMES[l], l, 3, p);
@@ -1689,6 +1811,7 @@ public final class ImparaSuperApp {
       MainActivity a, int langIdx, int modIdx) {
     String[] mod = COURSE_MODULES[modIdx];
     String langName = LANG_NAMES[langIdx];
+    String tutor = LANG_TUTORS[langIdx];
     String level = getLevel(a);
     String key = "impara_mod_" + langIdx + "_" + modIdx;
     boolean done = a.prefs.getBoolean(key, false);
@@ -1701,22 +1824,22 @@ public final class ImparaSuperApp {
     };
 
     root.addView(buildOptionRow(
-      a, "▶", "Tomar clase completa con Sofía",
+      a, "▶", "Tomar clase completa con " + tutor,
       "Explicación en español, 6 frases y diálogo", () -> {
         dismiss.run();
         String p = "Dame una clase completa del módulo '" + mod[0]
           + "' en " + langName + " nivel " + level
           + " con explicación en español y pronunciación.";
-        openFreeAiInRoom(a, "Plan " + langName, langIdx, 1, p);
+        openFreeAiInRoom(a, langName, langIdx, 1, p);
       }), rowGap(a, 7));
 
     root.addView(buildOptionRow(
       a, "✎", "Hacer 5 ejercicios prácticos",
-      "Practica con corrección de Sofía", () -> {
+      "Practica con corrección de " + tutor, () -> {
         dismiss.run();
         String p = "Prepara 5 ejercicios prácticos sobre '" + mod[0]
           + "' en " + langName + " nivel " + level + ".";
-        openFreeAiInRoom(a, "Plan " + langName, langIdx, 1, p);
+        openFreeAiInRoom(a, langName, langIdx, 1, p);
       }), rowGap(a, 7));
 
     String mTitle = done ? "Marcar pendiente" : "Completado (+25 XP)";
@@ -1736,8 +1859,9 @@ public final class ImparaSuperApp {
   }
 
   private static void openCustomCourseCreator(MainActivity a) {
+    int curL = getActiveLang(a);
     LinearLayout box = dialogHeader(
-      a, "CREADOR DE CURSOS A1–C2", "Diseña un curso con Sofía");
+      a, "CREADOR DE CURSOS A1–C2", "Diseña un curso con " + LANG_TUTORS[curL]);
     EditText topicEt = styledInput(
       a, "Ej: Inglés Bar Attendant, Indonesio Crucero...", "");
     box.addView(topicEt, rowGap(a, 10));
@@ -1771,13 +1895,12 @@ public final class ImparaSuperApp {
     box.addView(lvlRow, rowGap(a, 6));
 
     AlertDialog d = new AlertDialog.Builder(a)
-      .setPositiveButton("Crear curso con Sofía", (x, y) -> {
+      .setPositiveButton("Crear curso", (x, y) -> {
         String topic = topicEt.getText().toString().trim();
         if (topic.isEmpty()) {
           a.toast("Escribe el tema del curso");
           return;
         }
-        int curL = getActiveLang(a);
         String p = "Créame un curso planeado de 6 módulos nivel "
           + chosenLvl[0] + " sobre '" + topic + "' ("
           + LANG_NAMES[curL] + ") y desarrolla la Lección 1.";
@@ -1849,7 +1972,7 @@ public final class ImparaSuperApp {
         int l = getActiveLang(a);
         String p = "Simula un cliente VIP y yo le ofrezco un "
           + c[0] + " en " + LANG_NAMES[l] + ".";
-        openFreeAiInRoom(a, "Bar VIP", l, 2, p);
+        openFreeAiInRoom(a, LANG_NAMES[l], l, 2, p);
       })
       .setNegativeButton("Cerrar", null)
       .create();
@@ -1940,15 +2063,15 @@ public final class ImparaSuperApp {
       final int curL = verbLang[0];
       final String langName = LANG_NAMES[curL];
       String aiTitle = qRaw.isEmpty()
-        ? "Conjugar cualquier verbo con Sofía"
+        ? "Conjugar cualquier verbo con " + LANG_TUTORS[curL]
         : "Conjugar «" + qRaw + "» en " + langName;
       View aiRow = buildOptionRow(a, "✦", aiTitle,
-        "Sofía conjuga cualquier verbo offline", () -> {
+        "Conjuga cualquier verbo offline", () -> {
           dismiss.run();
           String target = qRaw.isEmpty() ? "un verbo" : "'" + qRaw + "'";
           String prompt = "Conjuga completamente " + target + " en "
             + langName + " con pronunciación en español.";
-          openFreeAiInRoom(a, "Verbos " + langName, curL, 3, prompt);
+          openFreeAiInRoom(a, langName, curL, 3, prompt);
         });
       aiRow.setBackground(roundBg(a, bgBadge(a), accent(a), 14));
       list.addView(aiRow, rowGap(a, 6));
@@ -2035,10 +2158,10 @@ public final class ImparaSuperApp {
     scroll.addView(box);
 
     AlertDialog d = new AlertDialog.Builder(a)
-      .setPositiveButton("Practicar con Sofía", (x, y) -> {
+      .setPositiveButton("Practicar con " + LANG_TUTORS[safeL], (x, y) -> {
         String p = "Dame 3 frases de bar usando '" + v[0] + "' en "
           + langName + " con pronunciación en español.";
-        openFreeAiInRoom(a, "Verbos " + langName, safeL, 3, p);
+        openFreeAiInRoom(a, langName, safeL, 3, p);
       })
       .setNegativeButton("Cerrar", null)
       .create();
@@ -2167,9 +2290,9 @@ public final class ImparaSuperApp {
     };
     for (String[] s : sc) {
       box.addView(buildOptionRow(
-        a, s[0], s[1], "Rol guiado con Sofía", () -> {
+        a, s[0], s[1], "Rol guiado con " + LANG_TUTORS[l], () -> {
           if (holder[0] != null) holder[0].dismiss();
-          openFreeAiInRoom(a, "Bar " + langName, l, 2, s[2]);
+          openFreeAiInRoom(a, langName, l, 2, s[2]);
         }), rowGap(a, 7));
     }
     AlertDialog d = new AlertDialog.Builder(a)
@@ -2185,7 +2308,7 @@ public final class ImparaSuperApp {
     EditText et = styledInput(a, "Escribe tu frase para corregir...", "");
     box.addView(et);
     AlertDialog d = new AlertDialog.Builder(a)
-      .setPositiveButton("Corregir con Sofía", (x, y) -> {
+      .setPositiveButton("Corregir con " + LANG_TUTORS[l], (x, y) -> {
         String txt = et.getText().toString().trim();
         if (!txt.isEmpty()) {
           String p = "Corrige esta frase en " + LANG_NAMES[l]
@@ -2258,7 +2381,7 @@ public final class ImparaSuperApp {
       final AlertDialog[] holder = new AlertDialog[1];
       box.addView(buildOptionRow(
         a, "+", "Guardar chat actual ahora",
-        "Guarda la conversación de Sofía", () -> {
+        "Guarda la conversación activa", () -> {
           ChatBubbles.saveCurrentChat(a);
           if (holder[0] != null) holder[0].dismiss();
         }), rowGap(a, 8));
