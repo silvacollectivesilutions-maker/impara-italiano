@@ -190,6 +190,10 @@ public final class ImparaSuperApp {
       Dialog d = new Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar);
       final Dialog[] holder = new Dialog[] { d };
 
+      FrameLayout wrap = new FrameLayout(a);
+      wrap.setBackgroundColor(BG_DARK);
+      wrap.setFitsSystemWindows(true);
+
       WebView wv = new WebView(a);
       wv.setBackgroundColor(BG_DARK);
       WebSettings ws = wv.getSettings();
@@ -202,13 +206,40 @@ public final class ImparaSuperApp {
       wv.loadDataWithBaseURL(
         "https://parlora.local/", buildStudioHtml(), "text/html", "UTF-8", null);
 
-      d.setContentView(wv, new ViewGroup.LayoutParams(-1, -1));
+      wrap.addView(wv, new FrameLayout.LayoutParams(-1, -1));
+      d.setContentView(wrap, new ViewGroup.LayoutParams(-1, -1));
       d.setCancelable(true);
       Window w = d.getWindow();
       if (w != null) {
         w.setLayout(-1, -1);
         w.setBackgroundDrawable(new ColorDrawable(BG_DARK));
+        w.setSoftInputMode(
+          android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
       }
+      activeStudioDialog = d;
+      d.show();
+    } catch (Throwable ignored) {}
+  }
+
+  // ===== PUENTE JAVASCRIPT <-> ANDROID NATIVO =====
+  private static final class StudioBridge {
+    private final MainActivity a;
+    private final Dialog[] holder;
+
+    StudioBridge(MainActivity a, Dialog[] holder) {
+      this.a = a;
+      this.holder = holder;
+    }
+
+    @JavascriptInterface
+    public void speak(String text, String langCode) {
+      UI.post(() -> speakRaw(a, text, localeForCode(langCode), 0.95f));
+    }
+
+    @JavascriptInterface
+    public void speakSlow(String text, String langCode) {
+      UI.post(() -> speakRaw(a, text, localeForCode(langCode), 0.72f));
+    }
       activeStudioDialog = d;
       d.show();
     } catch (Throwable ignored) {}
@@ -464,6 +495,22 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
 .ntab.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#040711;font-weight:900}
 .tbar{display:flex;gap:7px;align-items:center;margin-top:8px}
 .tmsg-u{align-self:flex-end;max-width:85%;padding:10px 13px;border-radius:18px 18px 4px 18px;background:linear-gradient(135deg,var(--acc),var(--acc2));color:#040711;font-size:13px;font-weight:800}
+.tchat-wrap{display:flex;flex-direction:column;height:100%;min-height:0;gap:8px}
+.tchat-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:18px}
+.tava{width:40px;height:40px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:20px;border:2px solid var(--acc);background:rgba(15,23,42,.92);flex-shrink:0}
+.tchat-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding:2px 0 6px}
+.tchat-list::-webkit-scrollbar{display:none}
+.tbub-ai{align-self:flex-start;width:92%;padding:12px 13px 9px;border-radius:18px 18px 18px 6px;background:rgba(14,20,36,.92);border:1px solid rgba(255,255,255,.13);box-shadow:0 8px 20px rgba(0,0,0,.38)}
+.tbub-who{font-size:10.5px;font-weight:800;color:var(--acc);letter-spacing:.4px;margin-bottom:5px;display:flex;justify-content:space-between}
+.tbub-phrase{font-size:15.5px;font-weight:800;color:#fff;line-height:1.35}
+.tbub-tr{font-size:13px;font-weight:600;color:#bae6fd;margin-top:4px;line-height:1.38}
+.tbub-exp{font-size:12px;color:#cbd5e1;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.09);line-height:1.45;white-space:pre-line}
+.tact-row{display:flex;justify-content:flex-end;gap:5px;margin-top:8px}
+.tact-btn{height:28px;min-width:30px;padding:0 8px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.09);color:#e2e8f0;font-size:11.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.tact-btn.del{color:#fda4af;border-color:rgba(244,63,94,.35);background:rgba(244,63,94,.12)}
+.tchips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.tchips::-webkit-scrollbar{display:none}
+.tcomp{padding:8px;border-radius:18px;display:flex;flex-direction:column;gap:6px}
 .flip-sc{perspective:1000px;width:100%;min-height:160px;cursor:pointer}
 .flip-cd{position:relative;width:100%;min-height:160px;transform-style:preserve-3d;transition:transform .5s ease}
 .flip-cd.fl{transform:rotateY(180deg)}
@@ -765,6 +812,8 @@ function xp(n){S.xp+=n;if(BR)BR.addXp(n);document.getElementById('xpB').textCont
 function goSofia(){if(BR)BR.closeToSofia();else tst('Modo Sofía / Gemma Local');}
 function spkReg(txt,code){const i=S.spk.length;S.spk.push([txt,code||LANGS[S.l].id]);return i;}
 function spkAt(i){const it=S.spk[i];if(!it)return;if(BR)BR.speak(it[0],it[1]);tst('🔊 '+it[0].slice(0,28));}
+function spkSlowAt(i){const it=S.spk[i];if(!it)return;if(BR&&BR.speakSlow)BR.speakSlow(it[0],it[1]);else if(BR)BR.speak(it[0],it[1]);tst('🐢 Lento 0.75x');}
+function copyMsg(txt){try{navigator.clipboard.writeText(txt);}catch(e){}tst('⧉ Copiado');}
 function esc(x){return String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function theme(){
   const L=LANGS[S.l],r=document.documentElement.style;
@@ -843,32 +892,77 @@ function render(){
 function renderTutor(m){
   const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
   if(!S.chat[L.id]){
-    S.chat[L.id]=[{u:false,card:{tag:'🤖 '+tn+' · '+L.short,front:L.greet+' '+L.wel,back:'Soy '+tn+', tu tutora de '+L.name+'.',note:'Pídeme frases de bar, amor, slang, matemáticas o envía cualquier duda directa a Gemma Local.'}}];
+    S.chat[L.id]=[{u:false,
+      phrase:L.greet+' '+L.wel,
+      tr:'¡Hola! ¿Cómo estás? ¡Bienvenido!',
+      exp:'Soy '+tn+', tu tutora de '+L.name+' (estilo Sofía).\n• Pregúntame cómo se dice cualquier frase, pídemelo explicado paso a paso o toca un tema rápido abajo.\n• Si quieres una respuesta larga de IA abierta, toca 🧠 Gemma.'}];
   }
   const hist=S.chat[L.id];
-  m.innerHTML='<div class="g3d hero"><div class="chead"><div><div class="eye">🤖 TUTORA IA · '+L.flag+' '+L.short+'</div><h1 class="h1" style="margin:3px 0 2px">'+tn+' + Gemma Local</h1></div>'
-    +'<button onclick="goSofia()" class="g3d pill" style="color:var(--acc)">🧠 Abrir Gemma</button></div>'
-    +'<p class="hp">Cada idioma tiene su tutora propia con tarjetas 3D nuevas y conexión directa a Gemma Local.</p>'
-    +'<div class="tbar" style="flex-wrap:wrap">'
-    +'<button onclick="quickTut(\\'bar\\')" class="g3d pill">🍸 Bar</button>'
+  m.innerHTML='<div class="tchat-wrap">'
+    +'<div class="g3d tchat-head">'
+    +'<div class="tava">'+L.flag+'</div>'
+    +'<div style="flex:1;min-width:0"><div class="mtit" style="margin:0;font-size:14.5px">'+tn+' · '+L.short+'</div>'
+    +'<div class="msub" style="margin-top:1px;color:var(--acc)">● Tutora activa · Offline + Gemma</div></div>'
+    +'<button onclick="clearTut()" class="tact-btn" title="Limpiar chat">↺</button>'
+    +'<button onclick="goSofia()" class="b3d pill" style="padding:5px 9px">🧠 Gemma</button>'
+    +'</div>'
+    +'<div id="tList" class="tchat-list">'
+    +hist.map((it,idx)=>{
+      if(it.u) return '<div class="tmsg-u">'+esc(it.txt)+'</div>';
+      const si=spkReg(it.phrase||'',L.id);
+      const cp=esc((it.phrase||'')+' — '+(it.tr||'')).replace(/'/g,"\\'");
+      return '<div class="tbub-ai">'
+        +'<div class="tbub-who"><span>'+L.flag+' '+tn+' · '+L.short+'</span><span style="color:#94a3b8">Offline</span></div>'
+        +(it.phrase?'<div class="tbub-phrase">'+esc(it.phrase)+'</div>':'')
+        +(it.tr?'<div class="tbub-tr">'+esc(it.tr)+'</div>':'')
+        +(it.exp?'<div class="tbub-exp">'+esc(it.exp)+'</div>':'')
+        +'<div class="tact-row">'
+        +'<button class="tact-btn" onclick="spkAt('+si+')" title="Oír">▶</button>'
+        +'<button class="tact-btn" onclick="spkSlowAt('+si+')" title="Lento 0.75x">🐢</button>'
+        +'<button class="tact-btn" onclick="explainMore('+idx+')" title="Explicar mejor">✦</button>'
+        +'<button class="tact-btn" onclick="copyMsg(\\''+cp+'\\')" title="Copiar">⧉</button>'
+        +'<button class="tact-btn del" onclick="delTut('+idx+')" title="Borrar">✕</button>'
+        +'</div></div>';
+    }).join('')
+    +'</div>'
+    +'<div class="tchips">'
+    +'<button onclick="quickTut(\\'bar\\')" class="g3d pill">🍸 Bar VIP</button>'
+    +'<button onclick="quickTut(\\'saludo\\')" class="g3d pill">👋 Saludos</button>'
+    +'<button onclick="quickTut(\\'gram\\')" class="g3d pill">⏳ Gramática</button>'
     +'<button onclick="quickTut(\\'love\\')" class="g3d pill">❤️ Amor</button>'
     +'<button onclick="quickTut(\\'slang\\')" class="g3d pill">🔥 Slang</button>'
     +'<button onclick="quickTut(\\'math\\')" class="g3d pill">➗ Mate</button>'
-    +'</div></div>'
-    +'<div class="stk">'+hist.map((it,idx)=>it.u?'<div class="tmsg-u">'+esc(it.txt)+'</div>':mkCard(it.card,idx,L.id)).join('')+'</div>'
-    +'<div class="g3d hero" style="padding:10px">'
-    +'<div class="tbar" style="margin-top:0"><input id="tutInp" class="finp" placeholder="Escribe a '+tn+' en '+L.short+' o español..." onkeydown="if(event.key===\\'Enter\\')sendTut(false)">'
-    +'<button onclick="sendTut(false)" class="b3d abtn" style="flex-shrink:0">➤</button></div>'
-    +'<div class="tbar"><button onclick="sendTut(true)" class="g3d abtn wf" style="color:var(--acc)">🧠 Enviar esta pregunta a Gemma Local</button></div></div>';
+    +'</div>'
+    +'<div class="g3d tcomp">'
+    +'<div class="tbar" style="margin-top:0"><input id="tutInp" class="finp" placeholder="Mensaje a '+tn+' ('+L.short+')..." onkeydown="if(event.key===\\'Enter\\')sendTut(false)">'
+    +'<button onclick="sendTut(false)" class="b3d abtn" style="flex-shrink:0;padding:10px 14px">➤</button></div>'
+    +'<button onclick="sendTut(true)" class="g3d abtn wf" style="padding:7px;font-size:11px;color:var(--acc)">🧠 Enviar esta pregunta a Gemma Local</button>'
+    +'</div></div>';
+  setTimeout(()=>{const tl=document.getElementById('tList');if(tl)tl.scrollTop=tl.scrollHeight;},30);
+}
+
+function clearTut(){const L=LANGS[S.l];delete S.chat[L.id];tst('Chat reiniciado');render();}
+function delTut(idx){const L=LANGS[S.l];if(S.chat[L.id]){S.chat[L.id].splice(idx,1);render();}}
+
+function explainMore(idx){
+  const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
+  const it=S.chat[L.id]&&S.chat[L.id][idx]; if(!it)return;
+  S.chat[L.id].push({u:false,
+    phrase:it.phrase,
+    tr:'Explicación detallada de '+tn+':',
+    exp:'1) Significado: '+(it.tr||'Frase práctica en '+L.name)+'.\n2) Cómo pronunciarlo: toca 🐢 para escucharlo lento (0.75x) y repítelo en voz alta.\n3) Gramática clave: '+L.gram[1][1]+'.\n4) Tip cultural: '+L.cult[1]});
+  xp(5); render();
 }
 
 function quickTut(k){
-  const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
-  let fr=L.bar[0][0], bk=L.bar[0][1], nt='Frase clave en '+L.name;
-  if(k==='love'){fr=L.love[0][0];bk=L.love[0][1];nt='Frase romántica en '+L.name;}
-  else if(k==='slang'){fr=L.slang.map(x=>x[0]).join(' · ');bk=L.slang.map(x=>x[0]+'='+x[1]).join(' | ');nt='Slang real de '+L.ct;}
-  else if(k==='math'){fr=L.math[0][1];bk=L.math[0][0];nt='Matemáticas en '+L.short;}
-  S.chat[L.id].push({u:false,card:{tag:tn+' · '+k.toUpperCase(),front:fr,back:bk,note:nt}});
+  const L=LANGS[S.l];
+  let phrase=L.bar[0][0], tr=L.bar[0][1], exp='También puedes decir:\n• '+L.bar[1][0]+' → '+L.bar[1][1]+'\n• '+L.bar[2][0]+' → '+L.bar[2][1];
+  if(k==='saludo'){phrase=L.greet+' '+L.wel;tr='¡Hola! ¿Cómo estás? ¡Bienvenido!';exp='Cómo usarlo: úsalo al recibir huéspedes o saludar compañeros.\nTip cultural: '+L.cult[1];}
+  else if(k==='gram'){phrase=L.gram[1][1];tr='Tiempos verbales en '+L.short+':';exp='• Pasado: '+L.gram[0][1]+'\n• Presente: '+L.gram[1][1]+'\n• Futuro: '+L.gram[2][1];}
+  else if(k==='love'){phrase=L.love[0][0];tr=L.love[0][1];exp='Más frases de amor/ligar:\n'+L.love.map(x=>'• '+x[0]+' → '+x[1]).join('\n');}
+  else if(k==='slang'){phrase=L.slang[0][0]+' · '+L.slang[1][0];tr=L.slang[0][1]+' / '+L.slang[1][1];exp='Slang real de '+L.ct+':\n'+L.slang.map(x=>'• '+x[0]+' = '+x[1]).join('\n');}
+  else if(k==='math'){phrase=L.math[0][1];tr='Matemáticas en '+L.short+':';exp=L.math.map(x=>'• '+x[0]+' → '+x[1]).join('\n');}
+  S.chat[L.id].push({u:false,phrase,tr,exp});
   xp(5); render();
 }
 
@@ -878,28 +972,35 @@ function sendTut(useGemma){
   if(!q){tst('Escribe una pregunta primero');return;}
   const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
   if(useGemma){
-    const p='[Tutora '+tn+' · Idioma '+L.name+'] Responde en '+L.name+' con traducción y pronunciación en español: '+q;
+    const p='[Tutora '+tn+' · Idioma '+L.name+'] Explícame claro paso a paso en español con ejemplos y pronunciación en '+L.name+': '+q;
     if(BR){BR.askGemma(p);return;}
     tst('Abriendo Gemma...'); return;
   }
   S.chat[L.id].push({u:true,txt:q});
   const ql=q.toLowerCase();
   const hit=allD().find(x=>x.f.toLowerCase().includes(ql)||x.b.toLowerCase().includes(ql));
-  let card;
-  if(hit){
-    card={tag:tn+' · '+hit.t,front:hit.f,back:hit.b,note:'Encontrado en tu banco offline de '+L.name+'.'};
+  let msg;
+  if(ql.includes('explic')||ql.includes('ecplic')||ql.includes('como funciona')||ql.includes('por que')){
+    const prev=[...S.chat[L.id]].reverse().find(x=>!x.u&&x.phrase);
+    const ref=prev?prev.phrase:L.greet;
+    msg={phrase:ref,tr:'Te lo explico claro paso a paso:',
+      exp:'1) En '+L.name+', esta frase se usa tal cual en conversación diaria.\n2) Estructura base (Pronombres): '+L.pro.slice(0,4).map(p=>p[0]+'='+p[1]).join(', ')+'.\n3) Tiempos verbales:\n• Pasado: '+L.gram[0][1]+'\n• Presente: '+L.gram[1][1]+'\n• Futuro: '+L.gram[2][1]+'\n4) Toca 🐢 para oírla lento o 🧠 Gemma si quieres más ejemplos.'};
+  } else if(hit){
+    msg={phrase:hit.f,tr:'Significa: '+hit.b+' ('+hit.t+')',
+      exp:'Ejemplo útil en '+L.short+':\n• '+L.bar[0][0]+' ('+L.bar[0][1]+')\nToca ▶ para oírlo normal o 🐢 para oírlo despacio.'};
   } else if(ql.includes('amor')||ql.includes('ligar')||ql.includes('bonit')){
-    card={tag:tn+' · Amor',front:L.love[0][0]+' · '+L.love[1][0],back:L.love[0][1]+' / '+L.love[1][1],note:'Frases románticas en '+L.short};
+    msg={phrase:L.love[0][0],tr:L.love[0][1],exp:'Otras frases románticas:\n'+L.love.map(x=>'• '+x[0]+' → '+x[1]).join('\n')};
   } else if(ql.includes('bar')||ql.includes('hielo')||ql.includes('bebida')||ql.includes('trago')){
-    card={tag:tn+' · Bar VIP',front:L.bar[0][0],back:L.bar[0][1],note:L.bar[1][0]+' ('+L.bar[1][1]+')'};
+    msg={phrase:L.bar[0][0],tr:L.bar[0][1],exp:'Más frases de barra:\n• '+L.bar[1][0]+' → '+L.bar[1][1]+'\n• '+L.bar[2][0]+' → '+L.bar[2][1]};
   } else if(ql.includes('slang')||ql.includes('calle')||ql.includes('modismo')){
-    card={tag:tn+' · Slang',front:L.slang.map(x=>x[0]).join(' · '),back:L.slang.map(x=>x[0]+'='+x[1]).join(' | '),note:'Modismos reales de '+L.ct};
-  } else if(ql.includes('hola')||ql.includes('saludo')){
-    card={tag:tn+' · Saludo',front:L.greet+' '+L.wel,back:'¡Hola! ¿Cómo estás? ¡Bienvenido!',note:L.cult[1]};
+    msg={phrase:L.slang[0][0]+' · '+L.slang[1][0],tr:L.slang[0][1]+' / '+L.slang[1][1],exp:L.slang.map(x=>'• '+x[0]+' = '+x[1]).join('\n')};
+  } else if(ql.includes('hola')||ql.includes('saludo')||ql.includes('buenos')){
+    msg={phrase:L.greet,tr:'¡Hola! ¿Cómo estás?',exp:'• Bienvenida: '+L.wel+'\n• Respuesta / Tip de '+L.ct+': '+L.cult[1]+'\n¿Qué quieres practicar ahora: bar, gramática, amor o slang?'};
   } else {
-    card={tag:tn+' · '+L.short,front:L.bar[0][0],back:'Para respuesta abierta sobre "'+q+'", toca "Enviar a Gemma Local".',note:'Consejo rápido: '+L.greet+' ('+L.slang[0][0]+')'};
+    msg={phrase:L.greet,tr:'Sobre "'+q+'" en '+L.name+':',
+      exp:'En modo offline puedo enseñarte vocabulario, bar, saludos, gramática y slang al instante.\nPara una explicación libre y completa sobre "'+q+'", toca el botón 🧠 Enviar a Gemma Local de abajo.'};
   }
-  S.chat[L.id].push({u:false,card});
+  S.chat[L.id].push({u:false,...msg});
   xp(10); render();
 }
 
