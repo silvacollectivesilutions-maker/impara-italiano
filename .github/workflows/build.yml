@@ -1,7 +1,5 @@
 name: "Compilar Impara l'italiano"
-on:
-push:
-workflow_dispatch:
+on: [push, workflow_dispatch]
 jobs:
 build:
 runs-on: ubuntu-latest
@@ -10,9 +8,7 @@ contents: write
 steps:
 - uses: actions/checkout@v4
 - uses: actions/setup-java@v4
-with:
-distribution: temurin
-java-version: "17"
+with: {distribution: temurin, java-version: "17"}
 - name: Descomprimir codigo y aplicar mejoras
 run: |
 unzip -o parlora_551_ligero.zip
@@ -20,10 +16,9 @@ mkdir -p build551/src/com/germansilva/italianomaestro
 cp -rv overrides/* build551/src/com/germansilva/italianomaestro/
 rm -f build551/src/com/germansilva/italianomaestro/ImparaExtras.java
 rm -rf build551/src/com/germansilva/italianomaestro/overrides
-python3 -c "import re; p='build551/src/com/germansilva/italianomaestro/MainActivity.java'; s=open(p).read(); h='new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> ImparaSuperApp.attachStudioFab(MainActivity.this), 450);'; s=re.sub(r'(super.onCreate([^;]+;)', r'\1 '+h, s, count=1) if 'ImparaSuperApp.attachStudioFab' not in s else s; open(p,'w').write(s)"
+python3 -c 'import re; p="build551/src/com/germansilva/italianomaestro/MainActivity.java"; s=open(p).read(); h="new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> ImparaSuperApp.attachStudioFab(MainActivity.this), 450);"; s=re.sub(r"(super.onCreate([^;]+;)", r"\1 "+h, s, count=1) if "ImparaSuperApp.attachStudioFab" not in s else s; open(p,"w").write(s)'
 - name: Descargar APK base y llave fija
-env:
-GH_TOKEN: "{{ secrets.GITHUB_TOKEN }}"
+env: {GH_TOKEN: "{{ secrets.GITHUB_TOKEN }}"}
 run: gh release download Base --pattern "*.apk" -D . && (gh release download Base --pattern "impara.jks" -D . || (keytool -genkeypair -v -keystore impara.jks -alias impara -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Impara,O=GermanSilva,C=HN" && gh release upload Base impara.jks))
 - name: Compilar Java
 run: mkdir -p build551/deps build551/appclasses build551/dex && curl -sL -o build551/deps/json.jar https://repo1.maven.org/maven2/org/json/json/20231013/json-20231013.jar && ANDROID_JAR=(ls -1 "$ANDROID_HOME"/platforms/android-/android.jar | sort -V | tail -n 1) && find build551/src build551/supportsrc build551/stubs -name ".java" > build551/java-sources.txt && javac -nowarn -cp "build551/deps/json.jar:ANDROID_JAR:build551/deps-extra/sherpa-api.jar" -d build551/appclasses @build551/java-sources.txt
@@ -37,6 +32,4 @@ python3 -c "import zipfile,copy; from pathlib import Path; d=Path('build551/dex/
 "$BUILD_TOOLS/zipalign" -p -f 4 unsigned.apk aligned.apk
 "$BUILD_TOOLS/apksigner" sign --ks impara.jks --ks-pass pass:android --key-pass pass:android --out Impara_l_italiano.apk aligned.apk
 - uses: actions/upload-artifact@v4
-with:
-name: Impara-Italiano-APK
-path: Impara_l_italiano.apk
+with: {name: Impara-Italiano-APK, path: Impara_l_italiano.apk}
