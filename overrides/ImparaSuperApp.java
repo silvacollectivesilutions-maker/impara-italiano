@@ -5,475 +5,320 @@ import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.SharedPreferences;
-import android.graphics.Canvas;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RadialGradient;
-import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
-import android.text.Editable;
 import android.text.TextUtils;
-import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.Collections;
 import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+/**
+ * PARLORA 3D Studio integrado directamente en el APK de Impara l'italiano.
+ * Mantiene 100% compatibilidad con ChatBubbles.java y el chat original de Sofía.
+ */
 public final class ImparaSuperApp {
   private static final int INK = 0xFFFFFFFF;
-  private static final int STROKE_TITANIUM = 0x30DCE6F5;
-  private static final String FAB_TAG = "impara_studio_fab_bar_2026";
-  private static final String LANG_FAB_TAG = "impara_studio_lang_chip";
-  private static final String HOME_BAR_TAG = "impara_home_lang_bar_2026";
-  private static final String LANG_KEY = "impara_active_lang_v2";
-  private static final String LEVEL_KEY = "impara_level_v2";
+  private static final int BG_DARK = 0xFF040711;
+  private static final int CARD_TOP = 0xFF16203A;
+  private static final int CARD_BOT = 0xFF090E1C;
+  private static final int ACCENT = 0xFF38BDF8;
+  private static final int ACCENT2 = 0xFF818CF8;
+  private static final int MUTED = 0xFF94A3B8;
+  private static final int STROKE = 0x33FFFFFF;
+
+  private static final String FAB_TAG = "impara_studio_fab_3d_2027";
+  private static final String HOME_BAR_TAG = "impara_home_bar_3d_2027";
   private static final String XP_KEY = "impara_xp_v1";
   private static final String STREAK_KEY = "impara_streak_v1";
   private static final String LAST_DAY_KEY = "impara_last_day_v1";
   private static final String FLASH_KEY = "impara_flashcards_srs_v1";
-  private static final String ROOMS_KEY = "impara_free_rooms_v4";
-  private static final String ACTIVE_ROOM_KEY = "impara_active_room_id_v2";
-  private static final String HIST_KEY = "impara_chat_history_v1";
   private static final String SHOW_LAUNCH_KEY = "impara_show_launch_v2";
-  private static final String ENGINE_PREFIX = "impara_engine_lang_";
 
   private static final Handler UI = new Handler(Looper.getMainLooper());
   private static TextToSpeech ttsEngine;
   private static boolean ttsReady = false;
   private static long lastSpeakTs = 0L;
-  private static boolean launchPromptShown = false;
-  private static Dialog activeWorkspaceDialog = null;
+  private static boolean launchShown = false;
+  private static Dialog activeStudioDialog = null;
 
-  // Orden: 0=ES, 1=IT, 2=EN, 3=FR, 4=PT, 5=DE, 6=ID, 7=TL
-  private static final String[] LANG_CODES = {
-    "ES", "IT", "EN", "FR", "PT", "DE", "ID", "TL"
-  };
-  private static final String[] LANG_NAMES = {
-    "Español", "Italiano", "Inglés", "Francés",
-    "Portugués", "Alemán", "Indonesio", "Filipino"
-  };
-  private static final String[] LANG_FLAGS = {
-    "🇪🇸", "🇮🇹", "🇺🇸", "🇫🇷", "🇧🇷", "🇩🇪", "🇮🇩", "🇵🇭"
-  };
-  private static final String[] LANG_TUTORS = {
-    "Nova IA", "Sofía", "Emma", "Camille",
-    "Clara", "Lena", "Sari", "Maya"
-  };
-  private static final String[] LANG_ENGINE_TAGS = {
-    "NOVA-ES v3", "SOFIA-IT v3", "EMMA-EN v3", "CAMILLE-FR v3",
-    "CLARA-PT v3", "LENA-DE v3", "SARI-ID v3", "MAYA-TL v3"
-  };
-  private static final String[] LANG_GREETS = {
-    "Hola, German 👋", "Ciao, German 👋", "Hello, German 👋",
-    "Bonsoir, German 👋", "Olá, German 👋", "Hallo, German 👋",
-    "Halo, German 👋", "Kumusta, German 👋"
-  };
-  private static final String[] LANG_HERO_TITLES = {
-    "Asistente libre,\nsiempre contigo.",
-    "Tu italiano,\ncomo se habla.",
-    "Tu inglés,\ncomo se habla.",
-    "Tu francés,\ncomo se habla.",
-    "Tu portugués,\ncomo se habla.",
-    "Tu alemán,\ncomo se habla.",
-    "Tu indonesio,\ncomo se habla.",
-    "Tu filipino,\ncomo se habla."
-  };
-  private static final String[] LANG_TUTOR_BIOS = {
-    "Motor independiente · Coctelería, servicio 5 estrellas y apoyo a bordo.",
-    "Tutora exclusiva de italiano real · Frases diarias, bar y pronunciación.",
-    "Tutora de inglés profesional · Bar Attendant VIP y servicio 5 estrellas.",
-    "Tutora de francés real · Hospitalidad, gastronomía y trato elegante.",
-    "Tutora de portugués natural · Conversación diaria y hospitalidad.",
-    "Tutora de alemán práctico · Servicio a bordo y estructura clara.",
-    "Tutora de Bahasa Indonesia · Motor propio 100% sin mezcla de italiano.",
-    "Tutora de Tagalo / Filipino · Motor propio 100% sin mezcla de italiano."
-  };
-  private static final String[] LANG_TUTOR_SYSTEM = {
-    "Eres Nova IA en español para German.",
-    "Eres Sofía, profesora de italiano real para German.",
-    "Eres Emma, profesora de inglés de bar y crucero para German.",
-    "Eres Camille, profesora de francés para German.",
-    "Eres Clara, profesora de portugués brasileño para German.",
-    "Eres Lena, profesora de alemán práctico para German.",
-    "Eres Sari, profesora de indonesio (Bahasa Indonesia) para German.",
-    "Eres Maya, profesora de filipino (Tagalo) para German."
-  };
-
-  private static final String[] ENGINE_NAMES = {
-    "Motor Propio Offline (Instantáneo)",
-    "Conversación Natural Offline",
-    "Especialista Bar & Crucero",
-    "Corrector & Verbos Offline"
-  };
-
-  private static final String[] LEVELS_ALL = {
-    "A1", "A2", "B1", "B2", "C1", "C2"
-  };
-  private static final String[] VOCAB_CATS = {
-    "Todo", "Saludos", "Bar VIP", "Crucero", "Números", "Diario", "Emergencias"
-  };
-  private static final String[][] COURSE_MODULES = {
-    {"1. Saludos y hospitalidad real", "Presentaciones y cortesía VIP"},
-    {"2. Bar Attendant / Bar Boy", "Pedidos, hielo, garnish y restock"},
-    {"3. Números, precios y cuentas", "Cobros, propinas y horarios"},
-    {"4. Verbos esenciales y presente", "Acciones diarias de trabajo"},
-    {"5. Restaurante, vinos y cócteles", "Maridajes y upselling VIP"},
-    {"6. Pasado y futuro práctico", "Contar tu turno y planes"},
-    {"7. Quejas y trato VIP", "Resolver demoras con elegancia"},
-    {"8. Fluidez y examen final", "Hablar natural y evaluación"}
-  };
-
-  // Paletas inspiradas en la bandera de cada país
-  private static final int[] FLAG_BG_MAIN = {
-    0xFF100B0C, 0xFF09100D, 0xFF090D16, 0xFF0A0D17,
-    0xFF08110C, 0xFF110F0B, 0xFF120A0C, 0xFF0A0E17
-  };
-  private static final int[] FLAG_BG_CARD_TOP = {
-    0xFF26181A, 0xFF162720, 0xFF172238, 0xFF182038,
-    0xFF152A1E, 0xFF272217, 0xFF2A161A, 0xFF17233B
-  };
-  private static final int[] FLAG_BG_CARD_BOT = {
-    0xFF150E10, 0xFF0D1713, 0xFF0D1320, 0xFF0E1221,
-    0xFF0C1811, 0xFF16130D, 0xFF180D10, 0xFF0E1422
-  };
-  private static final int[] FLAG_BG_BADGE = {
-    0xFF311F21, 0xFF1D332A, 0xFF1F2D4A, 0xFF212B4A,
-    0xFF1B3627, 0xFF332B1D, 0xFF361D22, 0xFF202F4D
-  };
-  private static final int[] FLAG_ACCENT = {
-    0xFFF59E0B, 0xFF10B981, 0xFF3B82F6, 0xFF60A5FA,
-    0xFF22C55E, 0xFFFBBF24, 0xFFEF4444, 0xFF38BDF8
-  };
-  private static final int[] FLAG_ACCENT_2 = {
-    0xFFE11D48, 0xFFEF4444, 0xFFEF4444, 0xFFE11D48,
-    0xFFFACC15, 0xFFDC2626, 0xFFF8FAFC, 0xFFFACC15
-  };
-  private static final int[] FLAG_ACCENT_3 = {
-    0xFFE11D48, 0xFFF8FAFC, 0xFFF8FAFC, 0xFFF8FAFC,
-    0xFF2563EB, 0xFF18181B, 0xFFEF4444, 0xFFEF4444
-  };
-  private static final int[] FLAG_MUTED = {
-    0xFFB8A3A6, 0xFF98B5A8, 0xFF98ABC9, 0xFF9CA8CC,
-    0xFF99BA9F, 0xFFBDB19A, 0xFFC29FA6, 0xFF9CB0CF
-  };
-
-  private static final int[] TUTOR_SKIN = {
-    0xFFD8A17E, 0xFFE5B595, 0xFFF3C9B0, 0xFFF5D3C1,
-    0xFFC98E68, 0xFFF2CEB8, 0xFFCFA07A, 0xFFD29E76
-  };
-  private static final int[] TUTOR_HAIR = {
-    0xFF2B1B17, 0xFF4A2C20, 0xFFD4A359, 0xFF2D1E1B,
-    0xFF1F1412, 0xFFC69C53, 0xFF151316, 0xFF1B161A
-  };
-  private static final int[] TUTOR_OUTFIT = {
-    0xFF9F1239, 0xFF065F46, 0xFF1E3A8A, 0xFF1D4ED8,
-    0xFF15803D, 0xFF27272A, 0xFFB91C1C, 0xFF0369A1
-  };
-
-  // ===== PREFERENCIAS Y COLORES POR IDIOMA =====
-  private static int getActiveLang(MainActivity a) {
-    int v = a.prefs.getInt(LANG_KEY, 1);
-    return (v >= 0 && v < LANG_CODES.length) ? v : 1;
+  // ===== AUDIO TTS NATIVO OFFLINE =====
+  private static Locale localeForCode(String code) {
+    if ("TL".equals(code)) return new Locale("fil", "PH");
+    if ("ID".equals(code)) return new Locale("id", "ID");
+    if ("IT".equals(code)) return Locale.ITALIAN;
+    if ("EN".equals(code)) return Locale.US;
+    if ("DE".equals(code)) return Locale.GERMAN;
+    if ("FR".equals(code)) return Locale.FRENCH;
+    if ("PT".equals(code)) return new Locale("pt", "BR");
+    return new Locale("es", "ES");
   }
 
-  private static void setActiveLang(MainActivity a, int idx) {
-    int safe = Math.max(0, Math.min(idx, LANG_CODES.length - 1));
-    a.prefs.edit().putInt(LANG_KEY, safe).apply();
-  }
-
-  private static String getLevel(MainActivity a) {
-    return a.prefs.getString(LEVEL_KEY, "A2");
-  }
-
-  private static int getLangEngine(MainActivity a, int langIdx) {
-    int safe = Math.max(0, Math.min(langIdx, LANG_CODES.length - 1));
-    int e = a.prefs.getInt(ENGINE_PREFIX + safe, 0);
-    return (e >= 0 && e < ENGINE_NAMES.length) ? e : 0;
-  }
-
-  private static void setLangEngine(MainActivity a, int langIdx, int engIdx) {
-    int safeL = Math.max(0, Math.min(langIdx, LANG_CODES.length - 1));
-    int safeE = Math.max(0, Math.min(engIdx, ENGINE_NAMES.length - 1));
-    a.prefs.edit().putInt(ENGINE_PREFIX + safeL, safeE).apply();
-  }
-
-  private static int bgMain(MainActivity a) {
-    return FLAG_BG_MAIN[getActiveLang(a)];
-  }
-  private static int bgCardTop(MainActivity a) {
-    return FLAG_BG_CARD_TOP[getActiveLang(a)];
-  }
-  private static int bgCardBot(MainActivity a) {
-    return FLAG_BG_CARD_BOT[getActiveLang(a)];
-  }
-  private static int bgBadge(MainActivity a) {
-    return FLAG_BG_BADGE[getActiveLang(a)];
-  }
-  private static int accent(MainActivity a) {
-    return FLAG_ACCENT[getActiveLang(a)];
-  }
-  private static int accent2(MainActivity a) {
-    return FLAG_ACCENT_2[getActiveLang(a)];
-  }
-  private static int muted(MainActivity a) {
-    return FLAG_MUTED[getActiveLang(a)];
-  }
-
-  private static void safeRun(MainActivity a, Runnable r) {
+  private static void speakRaw(
+      MainActivity a, String text, Locale loc, float rate) {
+    if (TextUtils.isEmpty(text)) return;
+    long now = System.currentTimeMillis();
+    if (now - lastSpeakTs < 450L) return;
+    lastSpeakTs = now;
     try {
-      if (r != null) r.run();
-    } catch (Throwable t) {
-      try { a.toast("Aviso: " + t.getMessage()); } catch (Throwable ignored) {}
-    }
+      String clean = text.replaceAll("[^\\p{L}\\p{N}\\s.,!?'’\\-]", " ")
+        .replaceAll("\\s+", " ").trim();
+      if (clean.isEmpty()) return;
+      if (ttsEngine == null) {
+        ttsEngine = new TextToSpeech(a.getApplicationContext(), status -> {
+          ttsReady = (status == TextToSpeech.SUCCESS);
+          if (ttsReady) {
+            try {
+              ttsEngine.setLanguage(loc);
+              ttsEngine.setSpeechRate(rate);
+              ttsEngine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "p3d");
+            } catch (Throwable ignored) {}
+          }
+        });
+      } else if (ttsReady) {
+        ttsEngine.setLanguage(loc);
+        ttsEngine.setSpeechRate(rate);
+        ttsEngine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "p3d");
+      }
+    } catch (Throwable ignored) {}
   }
 
-  private static String normText(String s) {
-    if (s == null) return "";
-    return s.toLowerCase(Locale.ROOT)
-      .replace("á", "a").replace("é", "e").replace("í", "i")
-      .replace("ó", "o").replace("ú", "u").replace("ñ", "n")
-      .replace("¿", " ").replace("?", " ").replace("¡", " ")
-      .replace("!", " ").replace(",", " ").replace(".", " ")
-      .trim();
+  public static void speakItalianOnly(MainActivity a, String raw, float rate) {
+    if (TextUtils.isEmpty(raw)) return;
+    String noParen = raw.replaceAll("\\([^)]*\\)", " ");
+    speakRaw(a, noParen, Locale.ITALIAN, rate);
   }
 
-  private static boolean catMatches(String activeCat, String itemCat) {
-    if ("Todo".equals(activeCat)) return true;
-    String a = normText(activeCat);
-    String b = normText(itemCat);
-    return a.equals(b) || a.startsWith(b) || b.startsWith(a);
+  public static void startShadowingCycle(MainActivity a, String text) {
+    a.toast("Shadowing: 1.0x → 0.75x");
+    speakItalianOnly(a, text, 1.0f);
+    UI.postDelayed(() -> {
+      lastSpeakTs = 0L;
+      speakItalianOnly(a, text, 0.75f);
+    }, 3000L);
   }
 
-  private static final class TutorAvatarView extends View {
-    private final int idx;
-    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path clip = new Path();
-    private final RectF rf = new RectF();
+  public static void saveFlashcardDirect(MainActivity a, String text) {
+    if (TextUtils.isEmpty(text)) return;
+    try {
+      JSONArray arr = new JSONArray(a.prefs.getString(FLASH_KEY, "[]"));
+      JSONObject card = new JSONObject();
+      card.put("t", text.trim());
+      card.put("box", 1);
+      arr.put(card);
+      a.prefs.edit().putString(FLASH_KEY, arr.toString()).apply();
+      a.toast("Guardado en Flashcards");
+    } catch (Throwable ignored) {}
+  }
 
-    TutorAvatarView(Context ctx, int langIdx) {
-      super(ctx);
-      this.idx = Math.max(0, Math.min(langIdx, LANG_CODES.length - 1));
-    }
+  public static void recordActivity(MainActivity a, int gainedXp) {
+    try {
+      int today = Calendar.getInstance().get(Calendar.DAY_OF_YEAR);
+      int last = a.prefs.getInt(LAST_DAY_KEY, -1);
+      int streak = a.prefs.getInt(STREAK_KEY, 0);
+      if (last != today) {
+        streak = (last == today - 1) ? streak + 1 : 1;
+        a.prefs.edit()
+          .putInt(LAST_DAY_KEY, today)
+          .putInt(STREAK_KEY, streak)
+          .apply();
+      }
+      int nextXp = a.prefs.getInt(XP_KEY, 240) + Math.max(0, gainedXp);
+      a.prefs.edit().putInt(XP_KEY, nextXp).apply();
+    } catch (Throwable ignored) {}
+  }
 
-    @Override
-    protected void onDraw(Canvas c) {
-      super.onDraw(c);
-      float w = getWidth();
-      float h = getHeight();
-      float s = Math.min(w, h);
-      if (s <= 4f) return;
-      float cx = w * 0.5f;
-      float cy = h * 0.5f;
-      float r = s * 0.48f;
-      float u = s / 120f;
+  // ===== PUNTO DE ENTRADA DESDE LA APP PRINCIPAL =====
+  public static void attachStudioFab(MainActivity a) {
+    try {
+      if (a == null || a.root == null || !(a.root instanceof ViewGroup)) return;
+      ViewGroup root = (ViewGroup) a.root;
 
-      p.setStyle(Paint.Style.FILL);
-      p.setShader(new LinearGradient(
-        0, 0, s, s, FLAG_ACCENT[idx], FLAG_ACCENT_2[idx],
-        Shader.TileMode.CLAMP));
-      c.drawCircle(cx, cy, r, p);
-      p.setShader(null);
+      boolean showOnStart = a.prefs.getBoolean(SHOW_LAUNCH_KEY, true);
+      if (!launchShown && showOnStart) {
+        launchShown = true;
+        UI.postDelayed(() -> open3DStudio(a), 80L);
+      }
 
-      float ir = r - 3.2f * u;
-      clip.reset();
-      clip.addCircle(cx, cy, ir, Path.Direction.CW);
-      c.save();
-      c.clipPath(clip);
+      String tag = (a.page == 0) ? HOME_BAR_TAG : FAB_TAG;
+      if (root.findViewWithTag(tag) != null) return;
 
-      p.setShader(new RadialGradient(
-        cx, cy - 14f * u, ir * 1.15f,
-        FLAG_ACCENT[idx], FLAG_BG_MAIN[idx], Shader.TileMode.CLAMP));
-      c.drawCircle(cx, cy, ir, p);
-      p.setShader(null);
+      TextView pill = new TextView(a);
+      pill.setTag(tag);
+      pill.setText("✦ PARLORA 3D · Idiomas");
+      pill.setTextColor(0xFF040711);
+      pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+      pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+      pill.setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9));
+      pill.setBackground(accentBg(a, ACCENT, ACCENT2, 999));
+      pill.setOnClickListener(v -> open3DStudio(a));
 
-      p.setColor(TUTOR_HAIR[idx]);
-      if (idx == 6 || idx == 7) {
-        rf.set(cx - 35f * u, cy - 34f * u, cx + 35f * u, cy + 56f * u);
-        c.drawRoundRect(rf, 26f * u, 26f * u, p);
-      } else if (idx == 4) {
-        c.drawCircle(cx - 25f * u, cy - 4f * u, 18f * u, p);
-        c.drawCircle(cx + 25f * u, cy - 4f * u, 18f * u, p);
-        c.drawCircle(cx - 22f * u, cy + 16f * u, 15f * u, p);
-        c.drawCircle(cx + 22f * u, cy + 16f * u, 15f * u, p);
-        c.drawCircle(cx, cy - 14f * u, 30f * u, p);
+      if (root instanceof FrameLayout) {
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+          -2, -2, Gravity.BOTTOM | Gravity.END);
+        flp.setMargins(a.dp(12), 0, a.dp(14), a.dp(76));
+        root.addView(pill, flp);
       } else {
-        if (idx == 5) c.drawCircle(cx, cy - 38f * u, 14f * u, p);
-        rf.set(cx - 33f * u, cy - 36f * u, cx + 33f * u, cy + 28f * u);
-        c.drawOval(rf, p);
-      }
-
-      p.setColor(TUTOR_OUTFIT[idx]);
-      rf.set(cx - 42f * u, cy + 24f * u, cx + 42f * u, cy + 78f * u);
-      c.drawOval(rf, p);
-
-      p.setStyle(Paint.Style.STROKE);
-      p.setStrokeWidth(3.2f * u);
-      p.setColor(FLAG_ACCENT_2[idx]);
-      c.drawLine(cx - 14f * u, cy + 26f * u, cx, cy + 42f * u, p);
-      c.drawLine(cx + 14f * u, cy + 26f * u, cx, cy + 42f * u, p);
-      p.setStyle(Paint.Style.FILL);
-
-      p.setColor(TUTOR_SKIN[idx]);
-      rf.set(cx - 8f * u, cy + 12f * u, cx + 8f * u, cy + 30f * u);
-      c.drawRoundRect(rf, 6f * u, 6f * u, p);
-      rf.set(cx - 23f * u, cy - 30f * u, cx + 23f * u, cy + 22f * u);
-      c.drawOval(rf, p);
-
-      p.setColor(0x38F43F5E);
-      c.drawCircle(cx - 12f * u, cy + 2f * u, 4.5f * u, p);
-      c.drawCircle(cx + 12f * u, cy + 2f * u, 4.5f * u, p);
-
-      p.setColor(0xFF18181B);
-      c.drawCircle(cx - 10f * u, cy - 4f * u, 3.1f * u, p);
-      c.drawCircle(cx + 10f * u, cy - 4f * u, 3.1f * u, p);
-      p.setColor(0xFFFFFFFF);
-      c.drawCircle(cx - 9f * u, cy - 5.2f * u, 1.1f * u, p);
-      c.drawCircle(cx + 11f * u, cy - 5.2f * u, 1.1f * u, p);
-
-      p.setStyle(Paint.Style.STROKE);
-      p.setStrokeWidth(2.4f * u);
-      p.setStrokeCap(Paint.Cap.ROUND);
-      p.setColor(0xFF9F4A4A);
-      rf.set(cx - 8f * u, cy + 2f * u, cx + 8f * u, cy + 12f * u);
-      c.drawArc(rf, 20f, 140f, false, p);
-
-      if (idx == 0) {
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0x44F59E0B);
-        rf.set(cx - 20f * u, cy - 9f * u, cx + 20f * u, cy + 1f * u);
-        c.drawRoundRect(rf, 5f * u, 5f * u, p);
-      }
-
-      p.setStyle(Paint.Style.FILL);
-      p.setColor(TUTOR_HAIR[idx]);
-      rf.set(cx - 26f * u, cy - 35f * u, cx + 26f * u, cy - 11f * u);
-      c.drawArc(rf, 180f, 180f, true, p);
-
-      p.setColor(FLAG_ACCENT[idx]);
-      c.drawCircle(cx - 23f * u, cy + 3f * u, 2.2f * u, p);
-      c.drawCircle(cx + 23f * u, cy + 3f * u, 2.2f * u, p);
-
-      c.restore();
-    }
-  }
-
-  private static void copyToClip(MainActivity a, String text) {
-    try {
-      ClipboardManager cm = (ClipboardManager)
-        a.getSystemService(Context.CLIPBOARD_SERVICE);
-      if (cm != null) {
-        cm.setPrimaryClip(ClipData.newPlainText("Parlora", text));
-        a.toast("Copiado al portapapeles");
+        root.addView(pill);
       }
     } catch (Throwable ignored) {}
   }
 
-  static GradientDrawable titaniumCardBg(
-      MainActivity a, int topCol, int botCol, int strokeCol, int radiusDp) {
-    GradientDrawable gd = new GradientDrawable(
-      GradientDrawable.Orientation.TL_BR, new int[] { topCol, botCol });
-    gd.setShape(GradientDrawable.RECTANGLE);
-    gd.setCornerRadius(a.dp(radiusDp));
-    gd.setStroke(Math.max(1, a.dp(1)), strokeCol);
-    return gd;
+  public static void openLaunchLanguageWindow(MainActivity a) {
+    open3DStudio(a);
   }
 
-  static GradientDrawable titaniumAccentBtnBg(
-      MainActivity a, int col1, int col2, int radiusDp) {
-    GradientDrawable gd = new GradientDrawable(
-      GradientDrawable.Orientation.TL_BR, new int[] { col1, col2 });
-    gd.setShape(GradientDrawable.RECTANGLE);
-    gd.setCornerRadius(a.dp(radiusDp));
-    gd.setStroke(Math.max(1, a.dp(1)), 0x55FFFFFF);
-    return gd;
-  }
+  // ===== PUENTE JAVASCRIPT <-> ANDROID NATIVO =====
+  private static final class StudioBridge {
+    private final MainActivity a;
+    private final Dialog[] holder;
 
-  private static View buildFlagStrip(MainActivity a, int langIdx, int hDp) {
-    LinearLayout strip = new LinearLayout(a);
-    strip.setOrientation(LinearLayout.HORIZONTAL);
-    int[] cols = {
-      FLAG_ACCENT[langIdx], FLAG_ACCENT_3[langIdx], FLAG_ACCENT_2[langIdx]
-    };
-    for (int c : cols) {
-      View seg = new View(a);
-      seg.setBackgroundColor(c);
-      strip.addView(seg, new LinearLayout.LayoutParams(0, a.dp(hDp), 1f));
+    StudioBridge(MainActivity a, Dialog[] holder) {
+      this.a = a;
+      this.holder = holder;
     }
-    return strip;
+
+    @JavascriptInterface
+    public void speak(String text, String langCode) {
+      UI.post(() -> speakRaw(a, text, localeForCode(langCode), 0.95f));
+    }
+
+    @JavascriptInterface
+    public void addXp(int n) {
+      UI.post(() -> recordActivity(a, n));
+    }
+
+    @JavascriptInterface
+    public int getXp() {
+      return a.prefs.getInt(XP_KEY, 240);
+    }
+
+    @JavascriptInterface
+    public void saveJson(String key, String json) {
+      try {
+        a.prefs.edit().putString("p3d_" + key, json).apply();
+      } catch (Throwable ignored) {}
+    }
+
+    @JavascriptInterface
+    public String loadJson(String key) {
+      try {
+        return a.prefs.getString("p3d_" + key, "");
+      } catch (Throwable t) {
+        return "";
+      }
+    }
+
+    @JavascriptInterface
+    public void toast(String msg) {
+      UI.post(() -> a.toast(msg));
+    }
+
+    @JavascriptInterface
+    public void closeToSofia() {
+      UI.post(() -> {
+        if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
+      });
+    }
   }
 
-  private static void apply3DElevation(MainActivity a, View v, int dpElev) {
+  // ===== VENTANA PANTALLA COMPLETA PARLORA 3D =====
+  public static void open3DStudio(MainActivity a) {
     try {
-      v.setElevation(a.dp(dpElev));
-      v.setTranslationZ(a.dp(Math.max(1, dpElev / 3)));
-    } catch (Throwable ignored) {}
-  }
+      if (activeStudioDialog != null && activeStudioDialog.isShowing()) {
+        return;
+      }
 
-  static LinearLayout.LayoutParams rowGap(MainActivity a, int dpBottom) {
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-    lp.setMargins(0, 0, 0, a.dp(dpBottom));
-    return lp;
-  }
+      FrameLayout wrap = new FrameLayout(a);
+      wrap.setBackgroundColor(BG_DARK);
+      wrap.setFitsSystemWindows(true);
+      wrap.setOnApplyWindowInsetsListener((v, insets) -> {
+        try {
+          android.graphics.Insets sys = insets.getInsets(
+            android.view.WindowInsets.Type.systemBars()
+              | android.view.WindowInsets.Type.ime());
+          v.setPadding(sys.left, sys.top, sys.right, sys.bottom);
+        } catch (Throwable ignored) {}
+        return insets;
+      });
 
-  private static Dialog createFullScreenDialog(
-      MainActivity a, View content, int bgCol, int navCol) {
-    Dialog d = new Dialog(a, android.R.style.Theme_Black_NoTitleBar);
-    d.setContentView(content);
-    try {
+      final Dialog[] holder = new Dialog[1];
+      WebView wv = new WebView(a);
+      wv.setBackgroundColor(BG_DARK);
+      WebSettings ws = wv.getSettings();
+      ws.setJavaScriptEnabled(true);
+      ws.setDomStorageEnabled(true);
+      ws.setAllowFileAccess(true);
+      ws.setAllowContentAccess(true);
+      wv.addJavascriptInterface(new StudioBridge(a, holder), "AndroidStudio");
+      wv.loadDataWithBaseURL(
+        "https://parlora.local/", buildStudioHtml(), "text/html", "UTF-8", null);
+
+      wrap.addView(wv, new FrameLayout.LayoutParams(-1, -1));
+
+      Dialog d = new Dialog(a, android.R.style.Theme_Black_NoTitleBar);
+      d.setContentView(wrap);
       Window w = d.getWindow();
       if (w != null) {
         w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
           ViewGroup.LayoutParams.MATCH_PARENT);
-        w.setBackgroundDrawable(new ColorDrawable(bgCol));
-        w.setStatusBarColor(bgCol);
-        w.setNavigationBarColor(navCol);
+        w.setSoftInputMode(
+          android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        w.setBackgroundDrawable(new ColorDrawable(BG_DARK));
+        w.setStatusBarColor(BG_DARK);
+        w.setNavigationBarColor(BG_DARK);
       }
-    } catch (Throwable ignored) {}
-    return d;
+      holder[0] = d;
+      activeStudioDialog = d;
+      d.show();
+    } catch (Throwable t) {
+      a.toast("Error 3D: " + t.getMessage());
+    }
   }
 
-  private static int countDoneModules(MainActivity a, int langIdx) {
-    int cnt = 0;
-    for (int i = 0; i < COURSE_MODULES.length; i++) {
-      if (a.prefs.getBoolean("impara_mod_" + langIdx + "_" + i, false)) {
-        cnt++;
-      }
-    }
-    return cnt;
+  // ===== UTILIDADES DE COMPATIBILIDAD PARA ChatBubbles.java =====
+  private static GradientDrawable cardBg(
+      MainActivity a, int top, int bot, int stroke, int rDp) {
+    GradientDrawable gd = new GradientDrawable(
+      GradientDrawable.Orientation.TL_BR, new int[] { top, bot });
+    gd.setCornerRadius(a.dp(rDp));
+    gd.setStroke(Math.max(1, a.dp(1)), stroke);
+    return gd;
+  }
+
+  private static GradientDrawable accentBg(
+      MainActivity a, int c1, int c2, int rDp) {
+    GradientDrawable gd = new GradientDrawable(
+      GradientDrawable.Orientation.TL_BR, new int[] { c1, c2 });
+    gd.setCornerRadius(a.dp(rDp));
+    gd.setStroke(Math.max(1, a.dp(1)), 0x55FFFFFF);
+    return gd;
   }
 
   static LinearLayout dialogHeader(MainActivity a, String tag, String title) {
-    int l = getActiveLang(a);
     LinearLayout root = new LinearLayout(a);
     root.setOrientation(LinearLayout.VERTICAL);
     root.setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(10));
 
-    root.addView(buildFlagStrip(a, l, 3), rowGap(a, 10));
-
     TextView tvTag = new TextView(a);
     tvTag.setText(tag);
-    tvTag.setTextColor(accent(a));
+    tvTag.setTextColor(ACCENT);
     tvTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
     tvTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
     root.addView(tvTag);
@@ -495,8 +340,7 @@ public final class ImparaSuperApp {
     try {
       Window w = d.getWindow();
       if (w != null) {
-        w.setBackgroundDrawable(titaniumCardBg(
-          a, bgCardTop(a), bgMain(a), accent(a) & 0x77FFFFFF, 22));
+        w.setBackgroundDrawable(cardBg(a, CARD_TOP, BG_DARK, STROKE, 22));
       }
       int[] btns = {
         AlertDialog.BUTTON_POSITIVE,
@@ -507,8 +351,7 @@ public final class ImparaSuperApp {
         android.widget.Button b = d.getButton(id);
         if (b != null) {
           b.setAllCaps(false);
-          b.setTextColor(
-            id == AlertDialog.BUTTON_POSITIVE ? accent(a) : muted(a));
+          b.setTextColor(id == AlertDialog.BUTTON_POSITIVE ? ACCENT : MUTED);
           b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         }
       }
@@ -518,12 +361,11 @@ public final class ImparaSuperApp {
   static EditText styledInput(MainActivity a, String hint, String init) {
     EditText et = new EditText(a);
     et.setHint(hint);
-    et.setHintTextColor(muted(a));
+    et.setHintTextColor(MUTED);
     et.setTextColor(INK);
     et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
     et.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
-    et.setBackground(titaniumCardBg(
-      a, bgCardBot(a), bgMain(a), STROKE_TITANIUM, 14));
+    et.setBackground(cardBg(a, CARD_BOT, BG_DARK, STROKE, 14));
     if (!TextUtils.isEmpty(init)) {
       et.setText(init);
       et.setSelection(init.length());
@@ -536,14 +378,12 @@ public final class ImparaSuperApp {
     LinearLayout tile = new LinearLayout(a);
     tile.setOrientation(LinearLayout.VERTICAL);
     tile.setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12));
-    tile.setBackground(titaniumCardBg(
-      a, bgCardTop(a), bgCardBot(a), STROKE_TITANIUM, 16));
-    apply3DElevation(a, tile, 6);
+    tile.setBackground(cardBg(a, CARD_TOP, CARD_BOT, STROKE, 16));
     tile.setOnClickListener(v -> { if (fn != null) fn.run(); });
 
     TextView ic = new TextView(a);
     ic.setText(icon);
-    ic.setTextColor(accent(a));
+    ic.setTextColor(ACCENT);
     ic.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
     ic.setTypeface(Typeface.DEFAULT_BOLD);
     tile.addView(ic);
@@ -559,7 +399,7 @@ public final class ImparaSuperApp {
 
     TextView s = new TextView(a);
     s.setText(sub);
-    s.setTextColor(muted(a));
+    s.setTextColor(MUTED);
     s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
     tile.addView(s);
     return tile;
@@ -577,2696 +417,551 @@ public final class ImparaSuperApp {
     return row;
   }
 
-  static View buildOptionRow(
-      MainActivity a, String badge, String title, String sub, Runnable fn) {
-    LinearLayout row = new LinearLayout(a);
-    row.setOrientation(LinearLayout.HORIZONTAL);
-    row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setPadding(a.dp(12), a.dp(11), a.dp(12), a.dp(11));
-    row.setBackground(titaniumCardBg(
-      a, bgCardTop(a), bgCardBot(a), STROKE_TITANIUM, 15));
-    apply3DElevation(a, row, 5);
-    row.setOnClickListener(v -> { if (fn != null) fn.run(); });
-
-    TextView b = new TextView(a);
-    b.setText(badge);
-    b.setGravity(Gravity.CENTER);
-    b.setTextColor(accent(a));
-    b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-    b.setTypeface(Typeface.DEFAULT_BOLD);
-    b.setBackground(titaniumCardBg(
-      a, bgBadge(a), bgCardBot(a), accent(a) & 0x55FFFFFF, 10));
-    LinearLayout.LayoutParams blp =
-      new LinearLayout.LayoutParams(a.dp(36), a.dp(36));
-    blp.setMarginEnd(a.dp(10));
-    row.addView(b, blp);
-
-    LinearLayout col = new LinearLayout(a);
-    col.setOrientation(LinearLayout.VERTICAL);
-
-    TextView t = new TextView(a);
-    t.setText(title);
-    t.setTextColor(INK);
-    t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-    t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    col.addView(t);
-
-    if (!TextUtils.isEmpty(sub)) {
-      TextView s = new TextView(a);
-      s.setText(sub);
-      s.setTextColor(muted(a));
-      s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
-      col.addView(s);
-    }
-    row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-
-    TextView arr = new TextView(a);
-    arr.setText("›");
-    arr.setTextColor(accent(a));
-    arr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-    row.addView(arr);
-    return row;
+  // ===== CONSTRUCCIÓN DEL HTML 3D OFFLINE (DIVIDIDO EN BLOQUES SEGUROS) =====
+  private static String buildStudioHtml() {
+    StringBuilder sb = new StringBuilder(32000);
+    sb.append(htmlPart1Styles());
+    sb.append(htmlPart2BodyAnd3D());
+    sb.append(htmlPart3Data());
+    sb.append(htmlPart4AppLogic());
+    return sb.toString();
   }
 
-  static TextView chipBtn(
-      MainActivity a, String text, boolean primary, Runnable fn) {
-    TextView tv = new TextView(a);
-    tv.setText(text);
-    tv.setGravity(Gravity.CENTER);
-    tv.setTextColor(INK);
-    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
-    tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    tv.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8));
-    if (primary) {
-      tv.setBackground(titaniumAccentBtnBg(a, accent(a), accent2(a), 999));
-      apply3DElevation(a, tv, 6);
-    } else {
-      tv.setBackground(titaniumCardBg(
-        a, bgBadge(a), bgCardBot(a), STROKE_TITANIUM, 999));
-      apply3DElevation(a, tv, 3);
-    }
-    tv.setOnClickListener(v -> { if (fn != null) fn.run(); });
-    return tv;
+  private static String htmlPart1Styles() {
+    return """
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<style>
+:root{--acc:#38bdf8;--acc2:#facc15;--glow:rgba(56,189,248,.35);--bg:#040711;--ink:#f8fafc;--muted:#94a3b8;--bd:rgba(255,255,255,.13)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+#bg3d{position:fixed;inset:0;width:100%;height:100%;z-index:0;touch-action:none}
+.shell{position:relative;z-index:10;width:100%;height:100%;display:flex;flex-direction:column}
+.hud{padding:10px 12px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--bd);background:rgba(6,10,24,.82);backdrop-filter:blur(12px)}
+.orb{width:32px;height:32px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;flex-shrink:0}
+.btitle{font-size:11.5px;font-weight:900;letter-spacing:1.2px;text-transform:uppercase;line-height:1.1}
+.xp{font-size:9.8px;font-weight:700;color:var(--acc);margin-top:2px}
+.sp{flex:1}
+.g3d{background:linear-gradient(145deg,rgba(22,32,58,.84),rgba(9,14,28,.93));border:1px solid var(--bd);box-shadow:0 10px 24px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.12);color:var(--ink);transition:transform .16s ease}
+.g3d:active{transform:perspective(600px) rotateX(2deg) scale(.98)}
+.b3d{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#040711;font-weight:800;border:1px solid rgba(255,255,255,.35);box-shadow:0 6px 18px var(--glow);cursor:pointer}
+.b3d:active{transform:scale(.97)}
+.pill{padding:6px 10px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.main{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:11px}
+.main::-webkit-scrollbar{display:none}
+.hero{border-radius:22px;padding:14px}
+.eye{font-size:10px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:var(--acc)}
+.h1{margin:5px 0 4px;font-size:20px;font-weight:800;line-height:1.18}
+.hp{margin:0;font-size:12px;color:#cbd5e1;line-height:1.4}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.stk{display:flex;flex-direction:column;gap:9px}
+.mcard{border-radius:19px;padding:12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;min-height:98px}
+.mtop{display:flex;align-items:center;justify-content:space-between;width:100%}
+.mic{font-size:21px}
+.mbdg{font-size:10px;font-weight:800;color:var(--acc);background:rgba(255,255,255,.08);padding:2px 7px;border-radius:999px}
+.mtit{font-size:13px;font-weight:800;color:#fff;margin-top:6px;line-height:1.2}
+.msub{font-size:10.8px;color:var(--muted);margin-top:2px;line-height:1.3}
+.rcard{width:100%;border-radius:18px;padding:12px;text-align:left;cursor:pointer;display:flex;align-items:center;gap:11px}
+.ric{width:40px;height:40px;border-radius:13px;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}
+.rbod{flex:1;min-width:0}
+.rarr{color:var(--acc);font-size:18px;font-weight:800}
+.abtn{padding:10px 12px;border-radius:14px;font-size:12px;font-weight:800;text-align:center;cursor:pointer;border:none}
+.wf{width:100%}
+.dock{padding:7px 8px 10px;background:rgba(6,10,24,.94);border-top:1px solid var(--bd);display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.ntab{padding:7px 3px;border-radius:14px;border:1px solid transparent;background:rgba(255,255,255,.05);color:var(--muted);font-size:9.8px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
+.ntab .ic{font-size:15px;line-height:1}
+.ntab.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#040711;font-weight:900}
+.flip-sc{perspective:1000px;width:100%;min-height:162px;cursor:pointer}
+.flip-cd{position:relative;width:100%;min-height:162px;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.23,1,.32,1)}
+.flip-cd.fl{transform:rotateY(180deg)}
+.flip-fc{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:20px;padding:14px;display:flex;flex-direction:column;justify-content:space-between}
+.flip-fr{background:linear-gradient(145deg,rgba(26,38,70,.95),rgba(11,16,33,.97));border:1px solid rgba(255,255,255,.16)}
+.flip-bk{transform:rotateY(180deg);background:linear-gradient(145deg,rgba(14,28,48,.98),rgba(9,13,27,.99));border:1px solid var(--acc)}
+.cbento{border-radius:20px;padding:13px;background:linear-gradient(160deg,rgba(20,29,54,.94),rgba(9,13,26,.97));border:1px solid rgba(255,255,255,.14)}
+.bsub{margin-top:8px;padding:9px;border-radius:12px;background:rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.08)}
+.ccyber{border-radius:18px;padding:14px;background:linear-gradient(135deg,rgba(12,18,36,.95),rgba(24,16,48,.94));border:1px solid var(--acc);box-shadow:0 0 18px var(--glow)}
+.cedit{border-radius:16px;padding:13px;background:rgba(15,23,42,.95);border:1px solid rgba(255,255,255,.1);border-left:5px solid var(--acc)}
+.cimg{width:100%;height:126px;object-fit:cover;border-radius:13px;margin-bottom:7px;border:1px solid rgba(255,255,255,.15)}
+.cimg-s{width:100%;height:70px;object-fit:cover;border-radius:11px;margin:4px 0;border:1px solid rgba(255,255,255,.15)}
+.chead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ctag{font-size:9.8px;font-weight:800;text-transform:uppercase;color:var(--acc);background:rgba(255,255,255,.09);padding:3px 8px;border-radius:999px}
+.cfr{font-size:16.5px;font-weight:800;color:#fff;line-height:1.25;margin:5px 0}
+.cbk{font-size:13.5px;font-weight:700;color:#bae6fd}
+.cnt{font-size:11.2px;color:#cbd5e1;margin-top:3px;line-height:1.38}
+.maud{padding:5px 9px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.12);color:#fff;font-size:11px;font-weight:700;cursor:pointer}
+.flbl{display:block;font-size:10px;font-weight:800;text-transform:uppercase;color:var(--acc);margin-bottom:4px}
+.finp,.farea{width:100%;padding:10px 12px;border-radius:14px;background:rgba(5,9,20,.92);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:13px;font-family:inherit;outline:none}
+.uzone{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;border-radius:16px;border:2px dashed rgba(56,189,248,.45);background:rgba(56,189,248,.07);cursor:pointer;text-align:center}
+.pstrip{display:flex;gap:7px;overflow-x:auto;margin-top:7px}
+.pthumb{width:58px;height:58px;border-radius:11px;object-fit:cover;border:1px solid var(--acc);flex-shrink:0}
+.mov{position:fixed;inset:0;z-index:50;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.8);padding:8px}
+.mov.open{display:flex}
+.mbox{width:100%;max-height:88%;border-radius:24px;display:flex;flex-direction:column;overflow:hidden}
+.mhead{padding:12px 14px;border-bottom:1px solid var(--bd);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mtit2{margin:2px 0 0;font-size:16px;font-weight:800;color:#fff}
+.cx{width:32px;height:32px;border-radius:999px;border:none;background:rgba(255,255,255,.12);color:#fff;font-weight:800;cursor:pointer}
+.mbod{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.mfoot{padding:10px 12px;border-top:1px solid var(--bd);background:rgba(5,9,20,.75);display:flex;justify-content:flex-end;gap:7px}
+.toast{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);z-index:60;display:none;padding:8px 14px;border-radius:999px;background:rgba(15,23,42,.96);border:1px solid var(--acc);color:#fff;font-size:11.5px;font-weight:700;white-space:nowrap}
+.toast.show{display:block}
+</style>
+</head>
+""";
   }
 
-  private static Locale localeForLang(int langIdx) {
-    switch (langIdx) {
-      case 0: return new Locale("es", "ES");
-      case 1: return Locale.ITALIAN;
-      case 2: return Locale.US;
-      case 3: return Locale.FRENCH;
-      case 4: return new Locale("pt", "BR");
-      case 5: return Locale.GERMAN;
-      case 6: return new Locale("id", "ID");
-      case 7: return new Locale("fil", "PH");
-      default: return Locale.ITALIAN;
-    }
-  }
-
-  private static String cleanForItalianSpeech(String raw) {
-    if (TextUtils.isEmpty(raw)) return "";
-    String noParen = raw.replaceAll("\\([^)]*\\)", " ");
-    StringBuilder out = new StringBuilder();
-    String[] lines = noParen.split("\\r?\\n");
-    for (String line : lines) {
-      String t = line.trim();
-      if (t.isEmpty()) continue;
-      String low = t.toLowerCase(Locale.ROOT);
-      if (low.startsWith("traducción") || low.startsWith("significado")
-          || low.startsWith("pronunciación") || low.startsWith("español:")
-          || low.contains("¿") || low.contains("¡")) {
-        continue;
-      }
-      if (out.length() > 0) out.append(". ");
-      out.append(t);
-    }
-    String res = out.length() > 0 ? out.toString() : noParen;
-    return res.replaceAll("[^\\p{L}\\p{N}\\s.,!?'’\\-]", " ")
-      .replaceAll("\\s+", " ").trim();
-  }
-
-  public static void speakItalianOnly(MainActivity a, String raw, float rate) {
-    String clean = cleanForItalianSpeech(raw);
-    if (clean.isEmpty()) return;
-    speakRaw(a, clean, Locale.ITALIAN, rate);
-  }
-
-  public static void speakInLanguage(MainActivity a, String text, int idx) {
-    if (TextUtils.isEmpty(text)) return;
-    String clean = text.replaceAll("[^\\p{L}\\p{N}\\s.,!?'’\\-]", " ").trim();
-    speakRaw(a, clean, localeForLang(idx), 0.96f);
-  }
-
-  private static void speakRaw(
-      MainActivity a, String text, Locale loc, float rate) {
-    long now = System.currentTimeMillis();
-    if (now - lastSpeakTs < 600L) return;
-    lastSpeakTs = now;
-    try {
-      if (ttsEngine == null) {
-        ttsEngine = new TextToSpeech(a.getApplicationContext(), status -> {
-          ttsReady = (status == TextToSpeech.SUCCESS);
-          if (ttsReady) {
-            try {
-              ttsEngine.setLanguage(loc);
-              ttsEngine.setSpeechRate(rate);
-              ttsEngine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tts");
-            } catch (Throwable ignored) {}
-          }
-        });
-      } else if (ttsReady) {
-        ttsEngine.setLanguage(loc);
-        ttsEngine.setSpeechRate(rate);
-        ttsEngine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tts");
-      }
-    } catch (Throwable ignored) {}
-  }
-
-  public static void startShadowingCycle(MainActivity a, String text) {
-    int lang = getActiveLang(a);
-    a.toast("Shadowing: 1.0x → pausa → 0.75x");
-    if (lang == 1) speakItalianOnly(a, text, 1.0f);
-    else speakRaw(a, text, localeForLang(lang), 1.0f);
-    UI.postDelayed(() -> {
-      lastSpeakTs = 0L;
-      if (lang == 1) speakItalianOnly(a, text, 0.75f);
-      else speakRaw(a, text, localeForLang(lang), 0.75f);
-    }, 3200L);
-  }
-
-  public static void attachStudioFab(MainActivity a) {
-    try {
-      if (a == null || a.root == null) return;
-      if (!(a.root instanceof ViewGroup)) return;
-      ViewGroup root = (ViewGroup) a.root;
-
-      boolean showOnStart = a.prefs.getBoolean(SHOW_LAUNCH_KEY, true);
-      if (!launchPromptShown && showOnStart) {
-        launchPromptShown = true;
-        UI.postDelayed(() -> openLaunchLanguageWindow(a), 60L);
-      }
-
-      if (a.page == 0) {
-        attachHomeLangBar(a, root);
-        return;
-      }
-      if (a.page != 1) return;
-      if (root.findViewWithTag(FAB_TAG) != null) {
-        refreshLangFabBadge(a);
-        return;
-      }
-
-      LinearLayout bar = new LinearLayout(a);
-      bar.setTag(FAB_TAG);
-      bar.setOrientation(LinearLayout.HORIZONTAL);
-      bar.setGravity(Gravity.CENTER_VERTICAL);
-      bar.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
-
-      int curL = getActiveLang(a);
-      String lTxt = LANG_FLAGS[curL] + " Idiomas ▾";
-      TextView btnLang = chipBtn(
-        a, lTxt, true, () -> openLaunchLanguageWindow(a));
-      btnLang.setTag(LANG_FAB_TAG);
-      LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(-2, -2);
-      lp1.setMarginEnd(a.dp(6));
-      bar.addView(btnLang, lp1);
-
-      TextView btnHub = chipBtn(
-        a, "Mi App · 524 Frases", false,
-        () -> openLanguageWorkspace(a, getActiveLang(a), 0));
-      bar.addView(btnHub, new LinearLayout.LayoutParams(-2, -2));
-
-      if (root instanceof FrameLayout) {
-        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
-          -2, -2, Gravity.BOTTOM | Gravity.END);
-        flp.setMargins(a.dp(10), 0, a.dp(10), a.dp(74));
-        root.addView(bar, flp);
-      } else {
-        root.addView(bar);
-      }
-    } catch (Throwable ignored) {}
-  }
-
-  public static void openLaunchLanguageWindow(MainActivity a) {
-    safeRun(a, () -> {
-      int bgDark = 0xFF090B10;
-      LinearLayout screen = new LinearLayout(a);
-      screen.setOrientation(LinearLayout.VERTICAL);
-      screen.setBackgroundColor(bgDark);
-      screen.setPadding(a.dp(16), a.dp(22), a.dp(16), a.dp(14));
-
-      final Dialog[] holder = new Dialog[1];
-      Runnable dismiss = () -> {
-        if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
-      };
-
-      LinearLayout topRow = new LinearLayout(a);
-      topRow.setOrientation(LinearLayout.HORIZONTAL);
-      topRow.setGravity(Gravity.CENTER_VERTICAL);
-
-      LinearLayout brandCol = new LinearLayout(a);
-      brandCol.setOrientation(LinearLayout.VERTICAL);
-      TextView brand = new TextView(a);
-      brand.setText("PARLORA ACADEMY · 8 IDIOMAS OFFLINE");
-      brand.setTextColor(0xFFD8B26E);
-      brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-      brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-      brandCol.addView(brand);
-
-      TextView h1 = new TextView(a);
-      h1.setText("Aprende múltiples idiomas");
-      h1.setTextColor(INK);
-      h1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
-      h1.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-      brandCol.addView(h1);
-      topRow.addView(brandCol, new LinearLayout.LayoutParams(0, -2, 1f));
-
-      TextView closeBtn = chipBtn(a, "✕", false, dismiss);
-      topRow.addView(closeBtn);
-      screen.addView(topRow, rowGap(a, 4));
-
-      TextView sub = new TextView(a);
-      sub.setText("100% offline para el barco: 520+ frases por idioma, "
-        + "verbos, gramática, diálogos, quiz y motor propio por tutora.");
-      sub.setTextColor(0xFF94A3B8);
-      sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
-      screen.addView(sub, rowGap(a, 14));
-
-      ScrollView scroll = new ScrollView(a);
-      scroll.setVerticalScrollBarEnabled(false);
-      LinearLayout grid = new LinearLayout(a);
-      grid.setOrientation(LinearLayout.VERTICAL);
-      scroll.addView(grid);
-
-      int cur = getActiveLang(a);
-      int[] order = { 1, 2, 3, 4, 5, 6, 7, 0 };
-      for (int k = 0; k < order.length; k += 2) {
-        View leftCard = buildLangAccountCard(a, order[k], cur, dismiss);
-        View rightCard = buildLangAccountCard(a, order[k + 1], cur, dismiss);
-        grid.addView(buildTwoColRow(a, leftCard, rightCard), rowGap(a, 10));
-      }
-      screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
-
-      boolean curShow = a.prefs.getBoolean(SHOW_LAUNCH_KEY, true);
-      final TextView toggleBtn = chipBtn(
-        a, "Mostrar al abrir la app: " + (curShow ? "SÍ" : "NO"),
-        false, () -> {});
-      toggleBtn.setOnClickListener(v -> {
-        boolean next = !a.prefs.getBoolean(SHOW_LAUNCH_KEY, true);
-        a.prefs.edit().putBoolean(SHOW_LAUNCH_KEY, next).apply();
-        toggleBtn.setText("Mostrar al abrir la app: " + (next ? "SÍ" : "NO"));
-      });
-      LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
-      tlp.setMargins(0, a.dp(10), 0, 0);
-      screen.addView(toggleBtn, tlp);
-
-      Dialog d = createFullScreenDialog(a, screen, bgDark, 0xFF10131C);
-      holder[0] = d;
-      d.show();
-    });
-  }
-
-  private static View buildLangAccountCard(
-      MainActivity a, int idx, int activeLang, Runnable onPicked) {
-    boolean on = (idx == activeLang);
-    LinearLayout card = new LinearLayout(a);
-    card.setOrientation(LinearLayout.VERTICAL);
-    card.setPadding(a.dp(13), a.dp(11), a.dp(13), a.dp(13));
-    card.setBackground(titaniumCardBg(
-      a, FLAG_BG_CARD_TOP[idx], FLAG_BG_CARD_BOT[idx],
-      on ? FLAG_ACCENT[idx] : (FLAG_ACCENT[idx] & 0x55FFFFFF), 18));
-    apply3DElevation(a, card, on ? 10 : 6);
-    card.setOnClickListener(v -> {
-      setActiveLang(a, idx);
-      if (onPicked != null) onPicked.run();
-      if (idx == 1) {
-        if (activeWorkspaceDialog != null
-            && activeWorkspaceDialog.isShowing()) {
-          activeWorkspaceDialog.dismiss();
-        }
-        rebuildStudioFab(a);
-        a.toast("🇮🇹 Italiano · Motor Sofía-IT");
-      } else {
-        openLanguageWorkspace(a, idx, 0);
-      }
-    });
-
-    card.addView(buildFlagStrip(a, idx, 3), rowGap(a, 10));
-
-    LinearLayout top = new LinearLayout(a);
-    top.setOrientation(LinearLayout.HORIZONTAL);
-    top.setGravity(Gravity.CENTER_VERTICAL);
-
-    TutorAvatarView miniAv = new TutorAvatarView(a, idx);
-    LinearLayout.LayoutParams avLp =
-      new LinearLayout.LayoutParams(a.dp(42), a.dp(42));
-    top.addView(miniAv, avLp);
-
-    View sp = new View(a);
-    top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-
-    TextView code = new TextView(a);
-    code.setText(LANG_FLAGS[idx] + " " + LANG_CODES[idx]);
-    code.setTextColor(INK);
-    code.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-    code.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    code.setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3));
-    code.setBackground(titaniumAccentBtnBg(
-      a, FLAG_ACCENT[idx], FLAG_ACCENT_2[idx], 999));
-    top.addView(code);
-    card.addView(top, rowGap(a, 8));
-
-    TextView name = new TextView(a);
-    name.setText(LANG_NAMES[idx]);
-    name.setTextColor(INK);
-    name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-    name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    card.addView(name);
-
-    TextView tutor = new TextView(a);
-    tutor.setText("Tutora: " + LANG_TUTORS[idx]);
-    tutor.setTextColor(FLAG_ACCENT[idx]);
-    tutor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-    LinearLayout.LayoutParams lpT = new LinearLayout.LayoutParams(-1, -2);
-    lpT.setMargins(0, a.dp(2), 0, a.dp(4));
-    card.addView(tutor, lpT);
-
-    int totalPh = ImparaOfflineAcademy.count(idx, VOCAB_PACK[idx]);
-    TextView prog = new TextView(a);
-    prog.setText(totalPh + " frases offline");
-    prog.setTextColor(FLAG_MUTED[idx]);
-    prog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-    card.addView(prog);
-
-    return card;
-  }
-
-  private static void attachHomeLangBar(MainActivity a, ViewGroup root) {
-    try {
-      if (root.findViewWithTag(HOME_BAR_TAG) != null) return;
-      LinearLayout pillBox = new LinearLayout(a);
-      pillBox.setTag(HOME_BAR_TAG);
-      pillBox.setOrientation(LinearLayout.HORIZONTAL);
-      pillBox.setGravity(Gravity.CENTER_VERTICAL);
-
-      int curL = getActiveLang(a);
-      TextView btnSwitch = chipBtn(
-        a, LANG_FLAGS[curL] + " Idiomas ▾", true,
-        () -> openLaunchLanguageWindow(a));
-      btnSwitch.setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9));
-      pillBox.addView(btnSwitch);
-
-      if (root instanceof FrameLayout) {
-        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
-          -2, -2, Gravity.BOTTOM | Gravity.END);
-        flp.setMargins(a.dp(12), 0, a.dp(14), a.dp(76));
-        root.addView(pillBox, flp);
-      } else {
-        root.addView(pillBox);
-      }
-    } catch (Throwable ignored) {}
-  }
-
-  private static void rebuildStudioFab(MainActivity a) {
-    try {
-      if (a == null || a.root == null) return;
-      View existing = a.root.findViewWithTag(FAB_TAG);
-      if (existing != null && existing.getParent() instanceof ViewGroup) {
-        ((ViewGroup) existing.getParent()).removeView(existing);
-      }
-      View homeBar = a.root.findViewWithTag(HOME_BAR_TAG);
-      if (homeBar != null && homeBar.getParent() instanceof ViewGroup) {
-        ((ViewGroup) homeBar.getParent()).removeView(homeBar);
-      }
-      attachStudioFab(a);
-    } catch (Throwable ignored) {}
-  }
-
-  private static void refreshLangFabBadge(MainActivity a) {
-    try {
-      if (a == null || a.root == null) return;
-      View v = a.root.findViewWithTag(LANG_FAB_TAG);
-      if (v instanceof TextView) {
-        int curL = getActiveLang(a);
-        ((TextView) v).setText(LANG_FLAGS[curL] + " Idiomas ▾");
-      }
-    } catch (Throwable ignored) {}
-  }
-
-  public static void openLanguageSelector(MainActivity a, Runnable onDone) {
-    openLaunchLanguageWindow(a);
-  }
-
-  private static void ensureRoomForLang(MainActivity a, int langIdx, int mode) {
-    try {
-      JSONArray rooms = loadFreeRooms(a);
-      String targetId = "room_lang_" + langIdx;
-      for (int i = 0; i < rooms.length(); i++) {
-        JSONObject r = rooms.optJSONObject(i);
-        if (r != null && (targetId.equals(r.optString("id"))
-            || r.optInt("lang", -1) == langIdx)) {
-          a.prefs.edit().putString(ACTIVE_ROOM_KEY, r.optString("id")).apply();
-          return;
-        }
-      }
-      String name = (langIdx == 0) ? "Nova IA Libre" : LANG_NAMES[langIdx];
-      rooms.put(makeRoom(targetId, name, langIdx, mode));
-      saveFreeRooms(a, rooms);
-      a.prefs.edit().putString(ACTIVE_ROOM_KEY, targetId).apply();
-    } catch (Throwable ignored) {}
-  }
-
-  private static JSONArray loadFreeRooms(MainActivity a) {
-    try {
-      String raw = a.prefs.getString(ROOMS_KEY, "");
-      if (!TextUtils.isEmpty(raw)) {
-        JSONArray arr = new JSONArray(raw);
-        if (arr.length() > 0) return arr;
-      }
-    } catch (Throwable ignored) {}
-    JSONArray defaults = new JSONArray();
-    try {
-      defaults.put(makeRoom("room_lang_0", "Nova IA Libre", 0, 0));
-      defaults.put(makeRoom("room_lang_1", "Italiano", 1, 3));
-      defaults.put(makeRoom("room_lang_2", "Inglés", 2, 2));
-      defaults.put(makeRoom("room_lang_3", "Francés", 3, 3));
-      defaults.put(makeRoom("room_lang_4", "Portugués", 4, 3));
-      defaults.put(makeRoom("room_lang_5", "Alemán", 5, 3));
-      defaults.put(makeRoom("room_lang_6", "Indonesio", 6, 3));
-      defaults.put(makeRoom("room_lang_7", "Filipino", 7, 3));
-      saveFreeRooms(a, defaults);
-    } catch (Throwable ignored) {}
-    return defaults;
-  }
-
-  private static JSONObject makeRoom(
-      String id, String name, int lang, int mode) throws Exception {
-    JSONObject o = new JSONObject();
-    o.put("id", id);
-    o.put("name", name);
-    o.put("lang", lang);
-    o.put("mode", mode);
-    o.put("msgs", new JSONArray());
-    return o;
-  }
-
-  private static void saveFreeRooms(MainActivity a, JSONArray rooms) {
-    a.prefs.edit().putString(ROOMS_KEY, rooms.toString()).apply();
-  }
-
-  private static int findActiveRoomIdx(MainActivity a, JSONArray rooms) {
-    String id = a.prefs.getString(ACTIVE_ROOM_KEY, "");
-    for (int i = 0; i < rooms.length(); i++) {
-      JSONObject r = rooms.optJSONObject(i);
-      if (r != null && id.equals(r.optString("id"))) return i;
-    }
-    return 0;
-  }
-
-  /**
-   * Motor independiente 100% offline para cada tutora.
-   * Responde DENTRO de la ventana del idioma, sin saltar a Sofía ni mezclar italiano.
-   * Retorna [textoRespuesta, fraseParaLeerEnVozAlta].
-   */
-  private static String[] generateIndependentTutorReply(
-      MainActivity a, int langIdx, int modeIdx, String rawUser) {
-    int l = Math.max(0, Math.min(langIdx, LANG_NAMES.length - 1));
-    String q = normText(rawUser);
-    String tutor = LANG_TUTORS[l];
-    String langName = LANG_NAMES[l];
-    ArrayList<String[]> phrases =
-      ImparaOfflineAcademy.getPhrases(l, VOCAB_PACK[l]);
-
-    // 1. Saludos y cómo estás
-    if (q.equals("hola") || q.startsWith("hola ") || q.contains("buenos dias")
-        || q.contains("buenas tardes") || q.contains("buenas noches")
-        || q.contains("como estas") || q.contains("que tal")
-        || q.equals("hi") || q.equals("hello") || q.contains("saludo")) {
-      String[] s0 = VOCAB_PACK[l][0];
-      String[] s1 = VOCAB_PACK[l][1];
-      String body = LANG_GREETS[l] + " Soy " + tutor + " (" + langName + ").\n\n"
-        + "• «" + s0[1] + "»\n  " + s0[2] + " (" + s0[3] + ")\n"
-        + "• «" + s1[1] + "»\n  " + s1[2] + " (" + s1[3] + ")\n\n"
-        + "Pregúntame cualquier frase de bar, hielo, verbos, alergias o turnos.";
-      return new String[] { body, s0[1] };
-    }
-
-    // 2. Gracias / despedida
-    if (q.contains("gracias") || q.contains("adios") || q.contains("chao")
-        || q.contains("hasta luego") || q.contains("nos vemos")) {
-      String[][] sl = SLANG_PACK[l];
-      String[] sA = sl[0];
-      String[] sB = sl[sl.length - 1];
-      String body = "Expresiones naturales en " + langName + ":\n\n"
-        + "• «" + sA[0] + "» — " + sA[1] + "\n  " + sA[2] + "\n"
-        + "• «" + sB[0] + "» — " + sB[1] + "\n  " + sB[2];
-      return new String[] { body, sA[0] };
-    }
-
-    // 3. Pizarrón / gramática / reglas
-    if (q.contains("pizarron") || q.contains("gramatica")
-        || q.contains("regla") || q.contains("pronunciacion")) {
-      String[][] gr = GRAMMAR_PACK[l];
-      StringBuilder sb = new StringBuilder();
-      sb.append("Guía rápida de ").append(langName).append(" (")
-        .append(tutor).append("):\n\n");
-      for (int i = 0; i < Math.min(2, gr.length); i++) {
-        sb.append("§ ").append(gr[i][0]).append(":\n")
-          .append(gr[i][1]).append("\nEjemplo: «")
-          .append(gr[i][2]).append("»\n\n");
-      }
-      return new String[] { sb.toString().trim(), gr[0][2] };
-    }
-
-    // 4. Verbos y conjugación
-    if (q.contains("verbo") || q.contains("conjuga")
-        || q.contains("pasado") || q.contains("futuro")) {
-      String[][] vList = getVerbList(l == 0 ? 2 : l, false);
-      String[] picked = vList[0];
-      for (String[] v : vList) {
-        if (q.contains(normText(v[0])) || q.contains(normText(v[1]))) {
-          picked = v;
-          break;
-        }
-      }
-      String body = "Verbo en " + langName + ": " + picked[0]
-        + " (" + picked[1] + ")\n"
-        + "• Presente: " + picked[2] + "\n"
-        + "• Pasado: " + picked[3] + "\n"
-        + "• Imp/Cont: " + picked[4] + "\n"
-        + "• Futuro: " + picked[5];
-      return new String[] { body, picked[2] };
-    }
-
-    // 5. Diálogo / rol
-    if (q.contains("dialogo") || q.contains("conversacion")
-        || q.contains("rol") || q.contains("modulo") || q.contains("clase")) {
-      String[] dg = DIALOGUE_PACK[l][0];
-      StringBuilder sb = new StringBuilder();
-      sb.append("💬 ").append(dg[0]).append(" (").append(langName)
-        .append("):\n\n");
-      String firstSpeak = DAILY_LESSONS[l][2];
-      for (int k = 1; k < dg.length; k++) {
-        String[] parts = dg[k].split("\\|");
-        sb.append(parts[0].trim()).append("\n");
-        if (parts.length > 1) {
-          sb.append("   → ").append(parts[1].trim()).append("\n");
-        }
-        if (k == 1) {
-          int c = parts[0].indexOf(':');
-          firstSpeak = c >= 0 ? parts[0].substring(c + 1).trim() : parts[0];
-        }
-      }
-      return new String[] { sb.toString().trim(), firstSpeak };
-    }
-
-    // 6. Receta de cóctel específica
-    for (String[] c : COCKTAILS_30) {
-      if (q.contains(normText(c[0]))) {
-        String body = "🍸 " + c[0] + " (Bar Pro):\n"
-          + "• Receta: " + c[1] + "\n"
-          + "• Técnica: " + c[2] + "\n"
-          + "• Garnish: " + c[3] + "\n"
-          + "• Upselling: «" + c[4] + "»";
-        return new String[] { body, c[4] };
-      }
-    }
-
-    // 7. Búsqueda inteligente en las 524+ frases offline del idioma
-    String[] tokens = q.split("\\s+");
-    ArrayList<String[]> hits = new ArrayList<>();
-    for (String[] item : phrases) {
-      String hay = normText(item[1] + " " + item[2] + " " + item[0]);
-      int score = 0;
-      for (String tk : tokens) {
-        if (tk.length() >= 3 && hay.contains(tk)) score++;
-      }
-      if (score > 0) hits.add(item);
-      if (hits.size() >= 3) break;
-    }
-
-    if (!hits.isEmpty()) {
-      StringBuilder sb = new StringBuilder();
-      sb.append("Frases exactas en ").append(langName)
-        .append(" (").append(tutor).append("):\n\n");
-      for (String[] h : hits) {
-        sb.append("• «").append(h[1]).append("»\n  ")
-          .append(h[2]).append(" [").append(h[0]).append("]\n");
-      }
-      return new String[] { sb.toString().trim(), hits.get(0)[1] };
-    }
-
-    // 8. Respuesta natural en el idioma elegido (nunca italiano si no es IT)
-    String[] dl = DAILY_LESSONS[l];
-    String[] extra = phrases.get(Math.abs(q.hashCode()) % phrases.size());
-    String body = tutor + " (" + langName + " · Nivel " + getLevel(a) + "):\n\n"
-      + "Aquí tienes 2 frases útiles ahora:\n"
-      + "• «" + extra[1] + "»\n  " + extra[2] + "\n"
-      + "• «" + dl[2] + "»\n  " + dl[3] + " (" + dl[4] + ")\n\n"
-      + "Tip: Escribe una palabra clave (ej. hielo, Negroni, cuenta, "
-      + "alergia, turno, verbo, diálogo) y te respondo en " + langName + ".";
-    return new String[] { body, extra[1] };
-  }
-
-  private static void sendToIndependentTutor(
-      MainActivity a, int langIdx, int modeIdx, String txt,
-      Runnable onRendered) {
-    try {
-      ensureRoomForLang(a, langIdx, modeIdx);
-      JSONArray rooms = loadFreeRooms(a);
-      int rIdx = findActiveRoomIdx(a, rooms);
-      JSONObject room = rooms.optJSONObject(rIdx);
-      if (room == null) return;
-      JSONArray msgs = room.optJSONArray("msgs");
-      if (msgs == null) {
-        msgs = new JSONArray();
-        room.put("msgs", msgs);
-      }
-
-      JSONObject uMsg = new JSONObject();
-      uMsg.put("u", true);
-      uMsg.put("t", txt);
-      msgs.put(uMsg);
-
-      String[] reply = generateIndependentTutorReply(a, langIdx, modeIdx, txt);
-      JSONObject aiMsg = new JSONObject();
-      aiMsg.put("u", false);
-      aiMsg.put("t", reply[0]);
-      aiMsg.put("s", reply[1]);
-      msgs.put(aiMsg);
-
-      // Mantener las últimas 24 burbujas por idioma para velocidad
-      while (msgs.length() > 24) {
-        msgs.remove(0);
-      }
-      saveFreeRooms(a, rooms);
-      recordActivity(a, 10);
-      speakInLanguage(a, reply[1], langIdx);
-      if (onRendered != null) onRendered.run();
-    } catch (Throwable ignored) {}
-  }
-
-  public static void openFreeAiHub(MainActivity a) {
-    openLanguageWorkspace(a, getActiveLang(a), 2);
-  }
-
-  private static void openFreeAiInRoom(
-      MainActivity a, String roomName, int langIdx, int mode, String prompt) {
-    if (!TextUtils.isEmpty(prompt)) {
-      sendToIndependentTutor(a, langIdx, mode, prompt, null);
-    }
-    openLanguageWorkspace(a, langIdx, 2);
-  }
-
-  public static void openHub(MainActivity a, String selectedText) {
-    openLanguageWorkspace(a, getActiveLang(a), 0);
-  }
-
-  public static void openLanguageWorkspace(
-      MainActivity a, int langIdx, int initialTab) {
-    safeRun(a, () -> {
-      setActiveLang(a, langIdx);
-      if (activeWorkspaceDialog != null
-          && activeWorkspaceDialog.isShowing()) {
-        activeWorkspaceDialog.dismiss();
-      }
-
-      LinearLayout root = new LinearLayout(a);
-      root.setOrientation(LinearLayout.VERTICAL);
-      root.setBackgroundColor(bgMain(a));
-
-      final Dialog[] holder = new Dialog[1];
-      Runnable dismiss = () -> {
-        if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
-      };
-
-      root.addView(buildFlagStrip(a, langIdx, 4),
-        new LinearLayout.LayoutParams(-1, a.dp(4)));
-
-      LinearLayout topBar = new LinearLayout(a);
-      topBar.setOrientation(LinearLayout.HORIZONTAL);
-      topBar.setGravity(Gravity.CENTER_VERTICAL);
-      topBar.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(10));
-      topBar.setBackgroundColor(bgMain(a));
-
-      TextView brand = new TextView(a);
-      brand.setText("PARLORA");
-      brand.setTextColor(INK);
-      brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-      brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-      LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
-      blp.setMarginEnd(a.dp(8));
-      topBar.addView(brand, blp);
-
-      TextView langPill = chipBtn(
-        a, LANG_FLAGS[langIdx] + " " + LANG_NAMES[langIdx] + " ▾",
-        true, () -> openLaunchLanguageWindow(a));
-      topBar.addView(langPill, new LinearLayout.LayoutParams(-2, -2));
-
-      View spacer = new View(a);
-      topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
-      TextView boardBtn = chipBtn(a, "✎", false, () -> openWhiteboard(a));
-      LinearLayout.LayoutParams b1lp = new LinearLayout.LayoutParams(-2, -2);
-      b1lp.setMarginEnd(a.dp(6));
-      topBar.addView(boardBtn, b1lp);
-
-      TextView exitBtn = chipBtn(a, "🇮🇹", false, () -> {
-        setActiveLang(a, 1);
-        rebuildStudioFab(a);
-        dismiss.run();
-      });
-      topBar.addView(exitBtn);
-      root.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
-
-      ScrollView bodyScroll = new ScrollView(a);
-      bodyScroll.setVerticalScrollBarEnabled(false);
-      LinearLayout body = new LinearLayout(a);
-      body.setOrientation(LinearLayout.VERTICAL);
-      body.setPadding(a.dp(14), a.dp(4), a.dp(14), a.dp(18));
-      bodyScroll.addView(body);
-      root.addView(bodyScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
-
-      LinearLayout bottomNav = new LinearLayout(a);
-      bottomNav.setOrientation(LinearLayout.HORIZONTAL);
-      bottomNav.setPadding(a.dp(10), a.dp(9), a.dp(10), a.dp(11));
-      bottomNav.setBackground(titaniumCardBg(
-        a, bgCardTop(a), bgMain(a), STROKE_TITANIUM, 0));
-      apply3DElevation(a, bottomNav, 12);
-
-      String[] navLabels = {
-        "Inicio", "Estudiar", LANG_TUTORS[langIdx], "Más"
-      };
-      final TextView[] navBtns = new TextView[4];
-      final int[] curTab = { initialTab };
-      final Runnable[] renderTab = new Runnable[1];
-
-      Runnable switchTab = () -> {
-        for (int i = 0; i < 4; i++) {
-          boolean on = (i == curTab[0]);
-          navBtns[i].setTextColor(on ? INK : muted(a));
-          navBtns[i].setBackground(on
-            ? titaniumAccentBtnBg(a, accent(a), accent2(a), 14)
-            : titaniumCardBg(a, bgBadge(a), bgCardBot(a), STROKE_TITANIUM, 14));
-          apply3DElevation(a, navBtns[i], on ? 8 : 2);
-        }
-        renderTab[0].run();
-      };
-
-      for (int i = 0; i < 4; i++) {
-        final int tIdx = i;
-        TextView nb = new TextView(a);
-        nb.setText(navLabels[i]);
-        nb.setGravity(Gravity.CENTER);
-        nb.setSingleLine(true);
-        nb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        nb.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        nb.setPadding(a.dp(6), a.dp(11), a.dp(6), a.dp(11));
-        nb.setOnClickListener(v -> {
-          curTab[0] = tIdx;
-          bodyScroll.scrollTo(0, 0);
-          switchTab.run();
-        });
-        navBtns[i] = nb;
-        LinearLayout.LayoutParams nlp =
-          new LinearLayout.LayoutParams(0, -2, 1f);
-        if (i < 3) nlp.setMarginEnd(a.dp(6));
-        bottomNav.addView(nb, nlp);
-      }
-      root.addView(bottomNav, new LinearLayout.LayoutParams(-1, -2));
-
-      renderTab[0] = () -> {
-        body.removeAllViews();
-        if (curTab[0] == 0) {
-          fillWorkspaceHome(a, body, langIdx, () -> {
-            curTab[0] = 1; bodyScroll.scrollTo(0, 0); switchTab.run();
-          }, () -> {
-            curTab[0] = 2; bodyScroll.scrollTo(0, 0); switchTab.run();
-          }, () -> {
-            curTab[0] = 3; bodyScroll.scrollTo(0, 0); switchTab.run();
-          });
-        } else if (curTab[0] == 1) {
-          fillWorkspaceStudy(a, body, langIdx, () -> switchTab.run());
-        } else if (curTab[0] == 2) {
-          fillWorkspaceTutor(a, body, bodyScroll, langIdx,
-            () -> switchTab.run());
-        } else {
-          fillWorkspaceMore(a, body, langIdx, dismiss, () -> switchTab.run());
-        }
-      };
-
-      Dialog d = createFullScreenDialog(a, root, bgMain(a), bgCardBot(a));
-      holder[0] = d;
-      activeWorkspaceDialog = d;
-      switchTab.run();
-      d.show();
-    });
-  }
-
-  private static void fillWorkspaceHome(
-      MainActivity a, LinearLayout body, int langIdx,
-      Runnable goStudy, Runnable goTutor, Runnable goMore) {
-    String tutor = LANG_TUTORS[langIdx];
-    String level = getLevel(a);
-    int doneMods = countDoneModules(a, langIdx);
-    int totalPh = ImparaOfflineAcademy.count(langIdx, VOCAB_PACK[langIdx]);
-
-    LinearLayout hero = new LinearLayout(a);
-    hero.setOrientation(LinearLayout.VERTICAL);
-    hero.setPadding(a.dp(16), a.dp(15), a.dp(16), a.dp(16));
-    hero.setBackground(titaniumCardBg(
-      a, bgCardTop(a), bgCardBot(a), accent(a) & 0x77FFFFFF, 22));
-    apply3DElevation(a, hero, 10);
-
-    hero.addView(buildFlagStrip(a, langIdx, 3), rowGap(a, 10));
-
-    TextView greet = new TextView(a);
-    greet.setText(LANG_GREETS[langIdx] + "  ·  " + level
-      + "  ·  " + LANG_ENGINE_TAGS[langIdx]);
-    greet.setTextColor(accent(a));
-    greet.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-    greet.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    hero.addView(greet, rowGap(a, 6));
-
-    TextView h1 = new TextView(a);
-    h1.setText(LANG_HERO_TITLES[langIdx]);
-    h1.setTextColor(INK);
-    h1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
-    h1.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    hero.addView(h1, rowGap(a, 6));
-
-    TextView hSub = new TextView(a);
-    hSub.setText(LANG_TUTOR_BIOS[langIdx]);
-    hSub.setTextColor(muted(a));
-    hSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
-    hero.addView(hSub, rowGap(a, 14));
-
-    TextView btnStart = chipBtn(
-      a, "▶ Empezar hoy", true, () -> openDailyLesson(a));
-    btnStart.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
-    btnStart.setBackground(titaniumAccentBtnBg(a, accent(a), accent2(a), 14));
-    TextView btnChat = chipBtn(a, "Hablar con " + tutor, false, goTutor);
-    btnChat.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
-    btnChat.setBackground(titaniumCardBg(
-      a, bgBadge(a), bgCardBot(a), STROKE_TITANIUM, 14));
-    hero.addView(buildTwoColRow(a, btnStart, btnChat), rowGap(a, 12));
-
-    TextView progTxt = new TextView(a);
-    progTxt.setText(totalPh + " frases offline · " + doneMods
-      + "/8 módulos · Motor propio 100% offline");
-    progTxt.setTextColor(muted(a));
-    progTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
-    hero.addView(progTxt);
-    body.addView(hero, rowGap(a, 12));
-
-    TextView pillQuiz = chipBtn(
-      a, "★ Quiz Offline (+30 XP)", true, () -> openOfflineQuiz(a));
-    pillQuiz.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
-    pillQuiz.setBackground(titaniumAccentBtnBg(a, accent(a), accent2(a), 16));
-    TextView pillBar = chipBtn(
-      a, "Barboy Pro 🍸", false, () -> openBarProModule(a));
-    pillBar.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
-    pillBar.setBackground(titaniumCardBg(
-      a, bgCardTop(a), bgCardBot(a), STROKE_TITANIUM, 16));
-    body.addView(buildTwoColRow(a, pillQuiz, pillBar), rowGap(a, 14));
-
-    TextView sec = new TextView(a);
-    sec.setText("Academia Completa · " + LANG_NAMES[langIdx]);
-    sec.setTextColor(INK);
-    sec.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-    sec.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    body.addView(sec, rowGap(a, 10));
-
-    View t1 = buildGridTile(
-      a, "Aa", "Vocabulario ›", totalPh + " frases + audio",
-      () -> openVocabPack(a));
-    View t2 = buildGridTile(
-      a, "§", "Gramática & Voz ›", "Pronunciación y cultura",
-      () -> openGrammarGuide(a));
-    body.addView(buildTwoColRow(a, t1, t2), rowGap(a, 8));
-
-    View t3 = buildGridTile(
-      a, "💬", "Diálogos Reales ›", "Bar VIP y compañeros",
-      () -> openDialoguesOffline(a));
-    View t4 = buildGridTile(
-      a, "V", "Verbos Reales ›", "Presente, pasado, futuro",
-      () -> openVerbConjugator(a));
-    body.addView(buildTwoColRow(a, t3, t4), rowGap(a, 8));
-
-    View t5 = buildGridTile(
-      a, "🔥", "Modismos / Jerga ›", "Habla como nativo",
-      () -> openSlangPack(a));
-    View t6 = buildGridTile(
-      a, "A1", "Curso A1–C2 ›", "8 módulos y plan", goStudy);
-    body.addView(buildTwoColRow(a, t5, t6), rowGap(a, 12));
-
-    String[] dl = DAILY_LESSONS[langIdx];
-    LinearLayout phraseCard = new LinearLayout(a);
-    phraseCard.setOrientation(LinearLayout.VERTICAL);
-    phraseCard.setPadding(a.dp(15), a.dp(14), a.dp(15), a.dp(14));
-    phraseCard.setBackground(titaniumCardBg(
-      a, bgCardTop(a), bgCardBot(a), STROKE_TITANIUM, 18));
-    apply3DElevation(a, phraseCard, 6);
-
-    TextView pTag = new TextView(a);
-    pTag.setText("FRASE DE HOY · " + LANG_NAMES[langIdx].toUpperCase(Locale.ROOT));
-    pTag.setTextColor(accent(a));
-    pTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-    pTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    phraseCard.addView(pTag, rowGap(a, 6));
-
-    TextView pMain = new TextView(a);
-    pMain.setText(dl[2]);
-    pMain.setTextColor(INK);
-    pMain.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
-    pMain.setTypeface(Typeface.SERIF, Typeface.BOLD);
-    phraseCard.addView(pMain, rowGap(a, 4));
-
-    TextView pTr = new TextView(a);
-    pTr.setText(dl[3] + "\nPronunciación: " + dl[4]);
-    pTr.setTextColor(muted(a));
-    pTr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-    phraseCard.addView(pTr, rowGap(a, 10));
-
-    TextView btnHear = chipBtn(
-      a, "▶ Escuchar", true, () -> speakInLanguage(a, dl[2], langIdx));
-    btnHear.setBackground(titaniumAccentBtnBg(a, accent(a), accent2(a), 12));
-    TextView btnCopy = chipBtn(
-      a, "⧉ Copiar", false, () -> copyToClip(a, dl[2]));
-    btnCopy.setBackground(titaniumCardBg(
-      a, bgBadge(a), bgCardBot(a), STROKE_TITANIUM, 12));
-    phraseCard.addView(buildTwoColRow(a, btnHear, btnCopy));
-    body.addView(phraseCard, rowGap(a, 10));
-
-    body.addView(buildOptionRow(
-      a, "♡", "Mi Cuaderno (Flashcards SRS)",
-      "Tus frases guardadas con repaso inteligente",
-      () -> openFlashcardsSRS(a)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, "✎", "Pizarrón con " + tutor,
-      "Reglas y apuntes de " + LANG_NAMES[langIdx],
-      () -> openWhiteboard(a)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, "⋯", "Más herramientas y motor",
-      "Shadowing, Escenarios Bar, Falsos Amigos y Respaldo", goMore),
-      rowGap(a, 0));
-  }
-
-  private static void fillWorkspaceStudy(
-      MainActivity a, LinearLayout body, int langIdx, Runnable onRefresh) {
-    String level = getLevel(a);
-    int done = countDoneModules(a, langIdx);
-    int totalPh = ImparaOfflineAcademy.count(langIdx, VOCAB_PACK[langIdx]);
-
-    LinearLayout headCard = new LinearLayout(a);
-    headCard.setOrientation(LinearLayout.VERTICAL);
-    headCard.setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14));
-    headCard.setBackground(titaniumCardBg(
-      a, bgCardTop(a), bgCardBot(a), accent(a) & 0x66FFFFFF, 18));
-    apply3DElevation(a, headCard, 8);
-
-    TextView tag = new TextView(a);
-    tag.setText("CURSO COMPLETO · " + LANG_FLAGS[langIdx] + " "
-      + LANG_NAMES[langIdx].toUpperCase(Locale.ROOT));
-    tag.setTextColor(accent(a));
-    tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-    tag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    headCard.addView(tag, rowGap(a, 3));
-
-    TextView cnt = new TextView(a);
-    cnt.setText(done + " de 8 módulos · Nivel " + level);
-    cnt.setTextColor(INK);
-    cnt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-    cnt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    headCard.addView(cnt, rowGap(a, 10));
-
-    LinearLayout lvlRow = new LinearLayout(a);
-    lvlRow.setOrientation(LinearLayout.HORIZONTAL);
-    for (int i = 0; i < LEVELS_ALL.length; i++) {
-      final String lv = LEVELS_ALL[i];
-      boolean on = lv.equals(level);
-      TextView b = chipBtn(a, lv, on, () -> {
-        a.prefs.edit().putString(LEVEL_KEY, lv).apply();
-        a.toast("Nivel activo: " + lv);
-        onRefresh.run();
-      });
-      b.setBackground(on
-        ? titaniumAccentBtnBg(a, accent(a), accent2(a), 10)
-        : titaniumCardBg(a, bgBadge(a), bgCardBot(a), STROKE_TITANIUM, 10));
-      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-      if (i < LEVELS_ALL.length - 1) lp.setMarginEnd(a.dp(4));
-      lvlRow.addView(b, lp);
-    }
-    headCard.addView(lvlRow, rowGap(a, 10));
-
-    TextView createBtn = chipBtn(
-      a, "✦ Crear Curso Planeado (A1–C2)", true,
-      () -> openCustomCourseCreator(a));
-    createBtn.setPadding(a.dp(10), a.dp(11), a.dp(10), a.dp(11));
-    createBtn.setBackground(titaniumAccentBtnBg(a, accent(a), accent2(a), 12));
-    headCard.addView(createBtn, new LinearLayout.LayoutParams(-1, -2));
-    body.addView(headCard, rowGap(a, 12));
-
-    View bVoc = buildGridTile(
-      a, "Aa", "Vocabulario", totalPh + " frases offline",
-      () -> openVocabPack(a));
-    View bGram = buildGridTile(
-      a, "§", "Gramática", "Pronunciación y reglas",
-      () -> openGrammarGuide(a));
-    body.addView(buildTwoColRow(a, bVoc, bGram), rowGap(a, 8));
-
-    View bDial = buildGridTile(
-      a, "💬", "Diálogos", "2 conversaciones reales",
-      () -> openDialoguesOffline(a));
-    View bQuiz = buildGridTile(
-      a, "★", "Examen Quiz", "5 preguntas aleatorias",
-      () -> openOfflineQuiz(a));
-    body.addView(buildTwoColRow(a, bDial, bQuiz), rowGap(a, 12));
-
-    TextView mTitle = new TextView(a);
-    mTitle.setText("Plan de 8 Módulos");
-    mTitle.setTextColor(INK);
-    mTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-    mTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    body.addView(mTitle, rowGap(a, 8));
-
-    for (int i = 0; i < COURSE_MODULES.length; i++) {
-      final int mIdx = i;
-      boolean isDone = a.prefs.getBoolean(
-        "impara_mod_" + langIdx + "_" + i, false);
-      String[] mod = COURSE_MODULES[i];
-      String badge = isDone ? "✓" : String.valueOf(i + 1);
-      View r = buildOptionRow(a, badge, mod[0], mod[1],
-        () -> openModuleAction(a, langIdx, mIdx));
-      if (isDone) {
-        r.setBackground(titaniumCardBg(
-          a, bgBadge(a), bgCardBot(a), accent(a) & 0x88FFFFFF, 15));
-      }
-      body.addView(r, rowGap(a, 7));
-    }
-  }
-
-  private static void fillWorkspaceTutor(
-      MainActivity a, LinearLayout body, ScrollView bodyScroll,
-      int langIdx, Runnable reloadTab) {
-    ensureRoomForLang(a, langIdx, 3);
-    JSONArray rooms = loadFreeRooms(a);
-    int rIdx = findActiveRoomIdx(a, rooms);
-    JSONObject room = rooms.optJSONObject(rIdx);
-    final int[] modeIdx = {
-      room != null ? room.optInt("mode", langIdx == 0 ? 0 : 3) : 3
-    };
-    int curEng = getLangEngine(a, langIdx);
-
-    LinearLayout profile = new LinearLayout(a);
-    profile.setOrientation(LinearLayout.VERTICAL);
-    profile.setGravity(Gravity.CENTER_HORIZONTAL);
-    profile.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(14));
-    profile.setBackground(titaniumCardBg(
-      a, bgCardTop(a), bgCardBot(a), accent(a) & 0x88FFFFFF, 18));
-    apply3DElevation(a, profile, 8);
-
-    profile.addView(buildFlagStrip(a, langIdx, 3), rowGap(a, 10));
-
-    TextView pTag = new TextView(a);
-    pTag.setText("● MOTOR PROPIO ACTIVO · " + LANG_ENGINE_TAGS[langIdx]);
-    pTag.setTextColor(0xFF6EE7B7);
-    pTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-    pTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    pTag.setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(4));
-    pTag.setBackground(titaniumCardBg(
-      a, 0x2210B981, 0x1110B981, 0x6634D399, 999));
-    LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(-2, -2);
-    tagLp.setMargins(0, 0, 0, a.dp(10));
-    profile.addView(pTag, tagLp);
-
-    TutorAvatarView bigAvatar = new TutorAvatarView(a, langIdx);
-    LinearLayout.LayoutParams bigLp =
-      new LinearLayout.LayoutParams(a.dp(96), a.dp(96));
-    bigLp.setMargins(0, 0, 0, a.dp(8));
-    profile.addView(bigAvatar, bigLp);
-
-    TextView tHead = new TextView(a);
-    tHead.setText(LANG_FLAGS[langIdx] + " " + LANG_TUTORS[langIdx]);
-    tHead.setTextColor(INK);
-    tHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
-    tHead.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    profile.addView(tHead, new LinearLayout.LayoutParams(-2, -2));
-
-    TextView engLbl = new TextView(a);
-    engLbl.setText(ENGINE_NAMES[curEng]);
-    engLbl.setTextColor(accent(a));
-    engLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
-    engLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-2, -2);
-    elp.setMargins(0, a.dp(2), 0, a.dp(6));
-    profile.addView(engLbl, elp);
-
-    TextView btnEng = chipBtn(
-      a, "⚙ Modo Motor", false,
-      () -> openEngineSelector(a, langIdx, reloadTab));
-    btnEng.setBackground(titaniumCardBg(
-      a, bgBadge(a), bgCardBot(a), STROKE_TITANIUM, 12));
-    TextView btnClear = chipBtn(a, "↺ Limpiar Chat", true, () -> {
-      try {
-        if (room != null) {
-          room.put("msgs", new JSONArray());
-          saveFreeRooms(a, rooms);
-        }
-      } catch (Throwable ignored) {}
-      a.toast("Chat de " + LANG_TUTORS[langIdx] + " reiniciado");
-      reloadTab.run();
-    });
-    btnClear.setBackground(titaniumAccentBtnBg(a, accent(a), accent2(a), 12));
-    profile.addView(buildTwoColRow(a, btnEng, btnClear),
-      new LinearLayout.LayoutParams(-1, -2));
-    body.addView(profile, rowGap(a, 10));
-
-    // Burbuja de bienvenida de la tutora
-    String[] dl = DAILY_LESSONS[langIdx];
-    body.addView(buildChatBubble(
-      a, false, LANG_TUTORS[langIdx] + " · " + LANG_NAMES[langIdx],
-      LANG_GREETS[langIdx] + " Soy " + LANG_TUTORS[langIdx]
-        + ".\n«" + dl[2] + "» (" + dl[3] + ")",
-      () -> speakInLanguage(a, dl[2], langIdx)), rowGap(a, 8));
-
-    // Historial del chat INDEPENDIENTE de esta tutora
-    JSONArray msgs = room != null ? room.optJSONArray("msgs") : null;
-    if (msgs != null) {
-      for (int i = 0; i < msgs.length(); i++) {
-        JSONObject m = msgs.optJSONObject(i);
-        if (m == null) continue;
-        boolean isUser = m.optBoolean("u", true);
-        String txt = m.optString("t");
-        String spk = m.optString("s", txt);
-        String hdr = isUser ? "TÚ" : (LANG_TUTORS[langIdx] + " · ▶ Oír");
-        body.addView(buildChatBubble(
-          a, isUser, hdr, txt,
-          isUser ? null : () -> speakInLanguage(a, spk, langIdx)),
-          rowGap(a, 8));
-      }
-    }
-
-    final EditText input = styledInput(
-      a, "Escribe a " + LANG_TUTORS[langIdx]
-        + " (hola, hielo, Negroni, verbos, diálogo)...", "");
-    input.setMinLines(2);
-    body.addView(input, rowGap(a, 8));
-
-    TextView sendBtn = chipBtn(
-      a, "Enviar a " + LANG_TUTORS[langIdx] + " (Respuesta Instantánea) →",
-      true, () -> {
-        String txt = input.getText().toString().trim();
-        if (txt.isEmpty()) {
-          a.toast("Escribe tu mensaje primero");
-          return;
-        }
-        sendToIndependentTutor(a, langIdx, modeIdx[0], txt, () -> {
-          reloadTab.run();
-          UI.postDelayed(() -> bodyScroll.fullScroll(View.FOCUS_DOWN), 80L);
-        });
-      });
-    sendBtn.setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12));
-    sendBtn.setBackground(titaniumAccentBtnBg(a, accent(a), accent2(a), 14));
-    body.addView(sendBtn, rowGap(a, 10));
-
-    String[] quickPrompts = {
-      "Hola, preséntate",
-      "Frases de hielo y barra",
-      "Explícame el pizarrón y reglas",
-      "Dame un diálogo real de turno"
-    };
-    for (String qp : quickPrompts) {
-      body.addView(buildOptionRow(
-        a, "✦", qp, "Respuesta instantánea en " + LANG_NAMES[langIdx], () -> {
-          sendToIndependentTutor(a, langIdx, modeIdx[0], qp, () -> {
-            reloadTab.run();
-            UI.postDelayed(() -> bodyScroll.fullScroll(View.FOCUS_DOWN), 80L);
-          });
-        }), rowGap(a, 6));
-    }
-  }
-
-  private static View buildChatBubble(
-      MainActivity a, boolean isUser, String header,
-      String text, Runnable onTap) {
-    LinearLayout wrap = new LinearLayout(a);
-    wrap.setOrientation(LinearLayout.VERTICAL);
-    wrap.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
-    if (isUser) {
-      wrap.setBackground(titaniumAccentBtnBg(a, accent(a), accent2(a), 16));
-    } else {
-      wrap.setBackground(titaniumCardBg(
-        a, bgCardTop(a), bgCardBot(a), accent(a) & 0x77FFFFFF, 16));
-    }
-    if (onTap != null) wrap.setOnClickListener(v -> onTap.run());
-
-    TextView h = new TextView(a);
-    h.setText(header);
-    h.setTextColor(isUser ? 0xEEFFFFFF : accent(a));
-    h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-    h.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    wrap.addView(h, rowGap(a, 3));
-
-    TextView b = new TextView(a);
-    b.setText(text);
-    b.setTextColor(INK);
-    b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.2f);
-    b.setLineSpacing(a.dp(2), 1f);
-    wrap.addView(b);
-
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-    lp.setMargins(isUser ? a.dp(32) : 0, 0, isUser ? 0 : a.dp(18), 0);
-    LinearLayout outer = new LinearLayout(a);
-    outer.addView(wrap, lp);
-    return outer;
-  }
-
-  private static void openEngineSelector(
-      MainActivity a, int langIdx, Runnable onDone) {
-    LinearLayout box = dialogHeader(
-      a, "CALIBRACIÓN DE MOTOR · " + LANG_TUTORS[langIdx],
-      "Motor exclusivo de " + LANG_NAMES[langIdx]);
-    final AlertDialog[] holder = new AlertDialog[1];
-    int cur = getLangEngine(a, langIdx);
-    String[] descs = {
-      "Respuestas instantáneas 100% offline en " + LANG_NAMES[langIdx],
-      "Conversación diaria y saludos naturales con audio",
-      "Enfoque en Bar Attendant, hielo, cócteles y crucero",
-      "Conjugación de verbos, reglas y pronunciación"
-    };
-    for (int i = 0; i < ENGINE_NAMES.length; i++) {
-      final int idx = i;
-      String lbl = ENGINE_NAMES[i] + (i == cur ? " · Activo" : "");
-      View r = buildOptionRow(a, "⚡", lbl, descs[i], () -> {
-        setLangEngine(a, langIdx, idx);
-        if (holder[0] != null) holder[0].dismiss();
-        a.toast("Motor: " + ENGINE_NAMES[idx]);
-        if (onDone != null) onDone.run();
-      });
-      if (i == cur) {
-        r.setBackground(titaniumCardBg(
-          a, bgBadge(a), bgCardBot(a), accent(a), 15));
-      }
-      box.addView(r, rowGap(a, 7));
-    }
-    AlertDialog d = new AlertDialog.Builder(a)
-      .setNegativeButton("Cerrar", null).create();
-    holder[0] = d;
-    styleDialogWindow(a, d, box);
-  }
-
-  private static void fillWorkspaceMore(
-      MainActivity a, LinearLayout body, int langIdx,
-      Runnable dismissWin, Runnable reloadMore) {
-    TextView h = new TextView(a);
-    h.setText("Motor y Herramientas");
-    h.setTextColor(INK);
-    h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-    h.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-    body.addView(h, rowGap(a, 10));
-
-    body.addView(buildOptionRow(
-      a, "⚡", "Motor: " + ENGINE_NAMES[getLangEngine(a, langIdx)],
-      "Configura el motor propio de " + LANG_TUTORS[langIdx],
-      () -> openEngineSelector(a, langIdx, reloadMore)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, LANG_FLAGS[langIdx], "Cambiar de idioma",
-      "Abrir academia de los 8 idiomas",
-      () -> openLaunchLanguageWindow(a)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, "◎", "Shadowing (1.0x → 0.75x)",
-      "Entrena tu acento y oído en " + LANG_NAMES[langIdx],
-      () -> openShadowingDialog(a)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, "🍸", "Barboy Pro (30 cócteles)",
-      "Recetario offline, técnica y upselling VIP",
-      () -> openBarProModule(a)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, "🚢", "Escenarios de Bar a bordo",
-      "Práctica real en " + LANG_NAMES[langIdx],
-      () -> openScenariosDialog(a)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, "!", "Falsos Amigos",
-      "Trampas comunes entre idiomas",
-      () -> openFalseFriends(a)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, "▤", "Historial de conversaciones",
-      "Guardar o cargar sesiones del chat",
-      () -> openHistoryDialog(a)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, "⧉", "Respaldo de progreso (JSON)",
-      "Copiar o restaurar tus cursos y flashcards",
-      () -> openBackupDialog(a)), rowGap(a, 8));
-
-    body.addView(buildOptionRow(
-      a, "🇮🇹", "Volver a Parlora Italiano (Sofía)",
-      "Regresar a tu pantalla original de Italiano", () -> {
-        setActiveLang(a, 1);
-        rebuildStudioFab(a);
-        dismissWin.run();
-      }), rowGap(a, 0));
-  }
-
-  // ===== VOCABULARIO 520+ FRASES OFFLINE CON BUSCADOR Y FILTROS =====
-  private static void openVocabPack(MainActivity a) {
-    safeRun(a, () -> {
-      int l = getActiveLang(a);
-      ArrayList<String[]> fullPack =
-        ImparaOfflineAcademy.getPhrases(l, VOCAB_PACK[l]);
-      final String[] activeCat = { "Todo" };
-      final int[] limit = { 50 };
-
-      LinearLayout root = dialogHeader(
-        a, "VOCABULARIO OFFLINE · " + LANG_FLAGS[l] + " " + LANG_NAMES[l],
-        fullPack.size() + " Frases Reales (Sin Internet)");
-
-      EditText search = styledInput(
-        a, "Buscar en " + fullPack.size() + " frases (hielo, Negroni, turno)...", "");
-      root.addView(search, rowGap(a, 8));
-
-      HorizontalScrollView catScroll = new HorizontalScrollView(a);
-      catScroll.setHorizontalScrollBarEnabled(false);
-      LinearLayout catRow = new LinearLayout(a);
-      catRow.setOrientation(LinearLayout.HORIZONTAL);
-      final TextView[] cBtns = new TextView[VOCAB_CATS.length];
-
-      TextView countLbl = new TextView(a);
-      countLbl.setTextColor(muted(a));
-      countLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
-
-      ScrollView scroll = new ScrollView(a);
-      LinearLayout list = new LinearLayout(a);
-      list.setOrientation(LinearLayout.VERTICAL);
-      scroll.addView(list);
-
-      final Runnable[] render = new Runnable[1];
-      render[0] = () -> {
-        for (int i = 0; i < VOCAB_CATS.length; i++) {
-          boolean on = VOCAB_CATS[i].equals(activeCat[0]);
-          cBtns[i].setBackground(on
-            ? titaniumAccentBtnBg(a, accent(a), accent2(a), 999)
-            : titaniumCardBg(a, bgBadge(a), bgCardBot(a), STROKE_TITANIUM, 999));
-        }
-        list.removeAllViews();
-        String q = normText(search.getText().toString());
-        ArrayList<String[]> matched = new ArrayList<>();
-        for (String[] item : fullPack) {
-          if (!catMatches(activeCat[0], item[0])) continue;
-          if (!q.isEmpty()
-              && !normText(item[1]).contains(q)
-              && !normText(item[2]).contains(q)) {
-            continue;
-          }
-          matched.add(item);
-        }
-        int shown = Math.min(matched.size(), limit[0]);
-        countLbl.setText("Mostrando " + shown + " de " + matched.size()
-          + " frases · Toca para oír");
-
-        for (int i = 0; i < shown; i++) {
-          String[] item = matched.get(i);
-          String sub = item[2] + "\n[" + item[0] + "] " + item[3];
-          list.addView(buildOptionRow(
-            a, "▶", item[1], sub, () -> {
-              speakInLanguage(a, item[1], l);
-              recordActivity(a, 2);
-            }), rowGap(a, 6));
-        }
-
-        if (matched.size() > shown) {
-          TextView moreBtn = chipBtn(
-            a, "Mostrar más (" + shown + " / " + matched.size() + ")",
-            true, () -> {
-              limit[0] += 60;
-              render[0].run();
-            });
-          moreBtn.setBackground(
-            titaniumAccentBtnBg(a, accent(a), accent2(a), 14));
-          list.addView(moreBtn, rowGap(a, 6));
-        }
-      };
-
-      for (int i = 0; i < VOCAB_CATS.length; i++) {
-        final String cat = VOCAB_CATS[i];
-        TextView b = chipBtn(a, cat, false, () -> {
-          activeCat[0] = cat;
-          limit[0] = 50;
-          render[0].run();
-        });
-        cBtns[i] = b;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        if (i < VOCAB_CATS.length - 1) lp.setMarginEnd(a.dp(5));
-        catRow.addView(b, lp);
-      }
-      catScroll.addView(catRow);
-      root.addView(catScroll, rowGap(a, 6));
-      root.addView(countLbl, rowGap(a, 6));
-      root.addView(scroll, new LinearLayout.LayoutParams(-1, a.dp(320)));
-      render[0].run();
-
-      search.addTextChangedListener(new TextWatcher() {
-        public void beforeTextChanged(
-          CharSequence s, int st, int c, int af) {}
-        public void onTextChanged(
-          CharSequence s, int st, int b, int c) {
-          limit[0] = 50;
-          render[0].run();
-        }
-        public void afterTextChanged(Editable s) {}
-      });
-
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setPositiveButton("Hacer Quiz", (x, y) -> openOfflineQuiz(a))
-        .setNegativeButton("Cerrar", null)
-        .create();
-      styleDialogWindow(a, d, root);
-    });
-  }
-
-  private static void openGrammarGuide(MainActivity a) {
-    safeRun(a, () -> {
-      int l = getActiveLang(a);
-      String[][] guides = GRAMMAR_PACK[l];
-      ScrollView scroll = new ScrollView(a);
-      LinearLayout box = dialogHeader(
-        a, "GRAMÁTICA Y VOZ · " + LANG_FLAGS[l] + " " + LANG_NAMES[l],
-        "Reglas Clave y Cultura");
-
-      for (String[] g : guides) {
-        LinearLayout card = new LinearLayout(a);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(a.dp(12), a.dp(11), a.dp(12), a.dp(11));
-        card.setBackground(titaniumCardBg(
-          a, bgCardTop(a), bgCardBot(a), STROKE_TITANIUM, 15));
-
-        TextView t = new TextView(a);
-        t.setText("§ " + g[0]);
-        t.setTextColor(accent(a));
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        card.addView(t, rowGap(a, 4));
-
-        TextView r = new TextView(a);
-        r.setText(g[1]);
-        r.setTextColor(INK);
-        r.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        card.addView(r, rowGap(a, 7));
-
-        TextView ex = chipBtn(
-          a, "▶ Ejemplo: " + g[2], false,
-          () -> speakInLanguage(a, g[2], l));
-        ex.setBackground(titaniumCardBg(
-          a, bgBadge(a), bgCardBot(a), accent(a) & 0x66FFFFFF, 12));
-        card.addView(ex, new LinearLayout.LayoutParams(-1, -2));
-
-        box.addView(card, rowGap(a, 8));
-      }
-      scroll.addView(box);
-
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setPositiveButton("Practicar con " + LANG_TUTORS[l], (x, y) ->
-          openFreeAiInRoom(a, LANG_NAMES[l], l, 3, "Explícame el pizarrón"))
-        .setNegativeButton("Cerrar", null)
-        .create();
-      styleDialogWindow(a, d, scroll);
-    });
-  }
-
-  private static void openDialoguesOffline(MainActivity a) {
-    safeRun(a, () -> {
-      int l = getActiveLang(a);
-      String[][] dialogs = DIALOGUE_PACK[l];
-      ScrollView scroll = new ScrollView(a);
-      LinearLayout box = dialogHeader(
-        a, "DIÁLOGOS REALES · " + LANG_FLAGS[l] + " " + LANG_NAMES[l],
-        "Toca cada línea para oír");
-
-      for (String[] dg : dialogs) {
-        TextView dt = new TextView(a);
-        dt.setText("💬 " + dg[0]);
-        dt.setTextColor(accent(a));
-        dt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        dt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        box.addView(dt, rowGap(a, 6));
-
-        for (int k = 1; k < dg.length; k++) {
-          String[] parts = dg[k].split("\\|");
-          String mainLine = parts[0].trim();
-          String trLine = parts.length > 1 ? parts[1].trim() : "";
-          int colon = mainLine.indexOf(':');
-          String speakTxt = colon >= 0
-            ? mainLine.substring(colon + 1).trim() : mainLine;
-          box.addView(buildOptionRow(
-            a, "▶", mainLine, trLine,
-            () -> speakInLanguage(a, speakTxt, l)), rowGap(a, 6));
-        }
-      }
-      scroll.addView(box);
-
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setPositiveButton("Practicar con " + LANG_TUTORS[l], (x, y) ->
-          openFreeAiInRoom(a, LANG_NAMES[l], l, 2, "Dame un diálogo real"))
-        .setNegativeButton("Cerrar", null)
-        .create();
-      styleDialogWindow(a, d, scroll);
-    });
-  }
-
-  private static void openSlangPack(MainActivity a) {
-    safeRun(a, () -> {
-      int l = getActiveLang(a);
-      String[][] sl = SLANG_PACK[l];
-      ScrollView scroll = new ScrollView(a);
-      LinearLayout box = dialogHeader(
-        a, "MODISMOS REALES · " + LANG_FLAGS[l] + " " + LANG_NAMES[l],
-        "Habla como un nativo");
-
-      for (String[] item : sl) {
-        box.addView(buildOptionRow(
-          a, "🔥", item[0] + " — " + item[1], item[2],
-          () -> speakInLanguage(a, item[0], l)), rowGap(a, 7));
-      }
-      scroll.addView(box);
-
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setNegativeButton("Cerrar", null)
-        .create();
-      styleDialogWindow(a, d, scroll);
-    });
-  }
-
-  private static void openOfflineQuiz(MainActivity a) {
-    safeRun(a, () -> {
-      int l = getActiveLang(a);
-      ArrayList<String[]> pack =
-        ImparaOfflineAcademy.getPhrases(l, VOCAB_PACK[l]);
-      ArrayList<Integer> order = new ArrayList<>();
-      for (int i = 0; i < pack.size(); i++) order.add(i);
-      Collections.shuffle(order);
-      final int total = Math.min(5, order.size());
-      final int[] step = { 0 };
-      final int[] score = { 0 };
-
-      LinearLayout root = dialogHeader(
-        a, "EXAMEN OFFLINE · " + LANG_FLAGS[l] + " " + LANG_NAMES[l],
-        "Quiz Aleatorio (" + pack.size() + " frases)");
-
-      TextView qStatus = new TextView(a);
-      qStatus.setTextColor(accent(a));
-      qStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-      qStatus.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-      root.addView(qStatus, rowGap(a, 6));
-
-      TextView qText = new TextView(a);
-      qText.setTextColor(INK);
-      qText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-      qText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-      root.addView(qText, rowGap(a, 10));
-
-      LinearLayout optsBox = new LinearLayout(a);
-      optsBox.setOrientation(LinearLayout.VERTICAL);
-      root.addView(optsBox);
-
-      final Runnable[] renderQ = new Runnable[1];
-      renderQ[0] = () -> {
-        optsBox.removeAllViews();
-        if (step[0] >= total) {
-          recordActivity(a, 30);
-          qStatus.setText("¡EXAMEN TERMINADO! +30 XP");
-          qText.setText("Tu puntaje: " + score[0] + " de " + total
-            + " en " + LANG_NAMES[l]);
-          TextView replay = chipBtn(a, "↻ Nuevo Quiz Aleatorio", true, () -> {
-            Collections.shuffle(order);
-            step[0] = 0;
-            score[0] = 0;
-            renderQ[0].run();
-          });
-          optsBox.addView(replay, rowGap(a, 6));
-          return;
-        }
-        int correctIdx = order.get(step[0]);
-        String[] correct = pack.get(correctIdx);
-        qStatus.setText("Pregunta " + (step[0] + 1) + "/" + total
-          + " · Aciertos: " + score[0]);
-        qText.setText("¿Qué significa:\n«" + correct[1] + "»?");
-        speakInLanguage(a, correct[1], l);
-
-        ArrayList<Integer> choices = new ArrayList<>();
-        choices.add(correctIdx);
-        for (int idx : order) {
-          if (choices.size() >= 3) break;
-          if (idx != correctIdx
-              && !pack.get(idx)[2].equals(correct[2])) {
-            choices.add(idx);
-          }
-        }
-        Collections.shuffle(choices);
-
-        for (int cIdx : choices) {
-          final boolean isRight = (cIdx == correctIdx);
-          optsBox.addView(buildOptionRow(
-            a, "•", pack.get(cIdx)[2], "", () -> {
-              if (isRight) {
-                score[0]++;
-                a.toast("✓ ¡Correcto!");
-              } else {
-                a.toast("✕ Era: " + correct[2]);
-              }
-              step[0]++;
-              renderQ[0].run();
-            }), rowGap(a, 7));
-        }
-      };
-      renderQ[0].run();
-
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setNegativeButton("Cerrar", null).create();
-      styleDialogWindow(a, d, root);
-    });
-  }
-
-  private static void openDailyLesson(MainActivity a) {
-    safeRun(a, () -> {
-      int l = getActiveLang(a);
-      String[] dl = DAILY_LESSONS[l];
-      ScrollView scroll = new ScrollView(a);
-      String tag = "LECCIÓN DEL DÍA · " + LANG_FLAGS[l] + " " + LANG_NAMES[l];
-      LinearLayout box = dialogHeader(a, tag, dl[0]);
-
-      LinearLayout ruleCard = new LinearLayout(a);
-      ruleCard.setOrientation(LinearLayout.VERTICAL);
-      ruleCard.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
-      ruleCard.setBackground(titaniumCardBg(
-        a, bgBadge(a), bgCardBot(a), accent(a) & 0x66FFFFFF, 14));
-      TextView rLbl = new TextView(a);
-      rLbl.setText("CLAVE PRÁCTICA");
-      rLbl.setTextColor(accent(a));
-      rLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-      rLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-      ruleCard.addView(rLbl);
-      TextView rTxt = new TextView(a);
-      rTxt.setText(dl[1]);
-      rTxt.setTextColor(INK);
-      rTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-      ruleCard.addView(rTxt);
-      box.addView(ruleCard, rowGap(a, 10));
-
-      box.addView(buildOptionRow(
-        a, "▶", dl[2], dl[3] + "\n" + dl[4],
-        () -> speakInLanguage(a, dl[2], l)), rowGap(a, 8));
-
-      box.addView(buildOptionRow(
-        a, "▶", dl[5], dl[6] + "\n" + dl[7],
-        () -> speakInLanguage(a, dl[5], l)), rowGap(a, 8));
-
-      scroll.addView(box);
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setPositiveButton("Practicar con " + LANG_TUTORS[l], (x, y) -> {
-          recordActivity(a, 20);
-          openFreeAiInRoom(a, LANG_NAMES[l], l, 3, "Hola, preséntate");
-        })
-        .setNeutralButton("Guardar SRS", (x, y) ->
-          saveFlashcardDirect(a, dl[2] + " — " + dl[3]))
-        .setNegativeButton("Cerrar", null)
-        .create();
-      styleDialogWindow(a, d, scroll);
-    });
-  }
-
-  private static void openWhiteboard(MainActivity a) {
-    safeRun(a, () -> {
-      int l = getActiveLang(a);
-      String key = "impara_board_lang_" + l;
-      String saved = a.prefs.getString(key, DEFAULT_BOARDS[l]);
-      LinearLayout box = dialogHeader(
-        a, "PIZARRÓN · " + LANG_FLAGS[l] + " " + LANG_NAMES[l],
-        "Apuntes con " + LANG_TUTORS[l]);
-
-      EditText et = styledInput(a, "Escribe tus reglas y apuntes...", saved);
-      et.setMinLines(6);
-      et.setGravity(Gravity.TOP | Gravity.START);
-      box.addView(et);
-
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setPositiveButton("Guardar", (x, y) -> {
-          a.prefs.edit().putString(key, et.getText().toString()).apply();
-          a.toast("Pizarrón guardado");
-        })
-        .setNeutralButton("Ver Reglas", (x, y) -> {
-          a.prefs.edit().putString(key, et.getText().toString()).apply();
-          openGrammarGuide(a);
-        })
-        .setNegativeButton("Cerrar", null)
-        .create();
-      styleDialogWindow(a, d, box);
-    });
-  }
-
-  private static void openBarProModule(MainActivity a) {
-    safeRun(a, () -> {
-      LinearLayout root = dialogHeader(
-        a, "BAR ATTENDANT / BAR BOY PRO", "30 Cócteles de Crucero");
-      EditText search = styledInput(
-        a, "Buscar cóctel o destilado (Negroni, Gin, Ron)...", "");
-      ScrollView scroll = new ScrollView(a);
-      LinearLayout list = new LinearLayout(a);
-      list.setOrientation(LinearLayout.VERTICAL);
-      scroll.addView(list);
-
-      Runnable render = () -> {
-        list.removeAllViews();
-        String q = normText(search.getText().toString());
-        for (String[] c : COCKTAILS_30) {
-          if (q.isEmpty()
-              || normText(c[0]).contains(q)
-              || normText(c[1]).contains(q)) {
-            final String[] item = c;
-            list.addView(buildOptionRow(
-              a, "🍸", item[0], item[1],
-              () -> showCocktailDetail(a, item)), rowGap(a, 6));
-          }
-        }
-      };
-
-      root.addView(search, rowGap(a, 8));
-      root.addView(scroll, new LinearLayout.LayoutParams(-1, a.dp(320)));
-      render.run();
-
-      search.addTextChangedListener(new TextWatcher() {
-        public void beforeTextChanged(
-          CharSequence s, int st, int c, int af) {}
-        public void onTextChanged(
-          CharSequence s, int st, int b, int c) { render.run(); }
-        public void afterTextChanged(Editable s) {}
-      });
-
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setNegativeButton("Cerrar", null).create();
-      styleDialogWindow(a, d, root);
-    });
-  }
-
-  private static void showCocktailDetail(MainActivity a, String[] c) {
-    recordActivity(a, 5);
-    ScrollView scroll = new ScrollView(a);
-    LinearLayout box = dialogHeader(a, "RECETARIO OFFLINE · CRUCERO", c[0]);
-    box.addView(buildOptionRow(a, "ml", "Receta exacta", c[1], null),
-      rowGap(a, 6));
-    box.addView(buildOptionRow(a, "⚙", "Técnica y copa", c[2], null),
-      rowGap(a, 6));
-    box.addView(buildOptionRow(a, "✦", "Garnish", c[3], null),
-      rowGap(a, 6));
-    box.addView(buildOptionRow(
-      a, "▶", "Upselling VIP (Toca para oír EN)", c[4],
-      () -> speakInLanguage(a, c[4], 2)), rowGap(a, 0));
-    scroll.addView(box);
-
-    AlertDialog d = new AlertDialog.Builder(a)
-      .setPositiveButton("Practicar con Emma", (x, y) ->
-        openFreeAiInRoom(a, "Inglés", 2, 2, c[0]))
-      .setNegativeButton("Cerrar", null)
-      .create();
-    styleDialogWindow(a, d, scroll);
-  }
-
-  private static void openCustomCourseCreator(MainActivity a) {
-    safeRun(a, () -> {
-      int l = getActiveLang(a);
-      LinearLayout box = dialogHeader(
-        a, "CREADOR DE PRÁCTICA",
-        "Tema rápido · " + LANG_NAMES[l]);
-      EditText et = styledInput(
-        a, "Tema (ej. hielo, Negroni, alergia, turno, verbo)...", "");
-      box.addView(et, rowGap(a, 8));
-
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setPositiveButton("Abrir con " + LANG_TUTORS[l], (x, y) -> {
-          String topic = et.getText().toString().trim();
-          if (topic.isEmpty()) topic = "diálogo";
-          openFreeAiInRoom(a, LANG_NAMES[l], l, 1, topic);
-        })
-        .setNegativeButton("Cancelar", null)
-        .create();
-      styleDialogWindow(a, d, box);
-    });
-  }
-
-  private static void openModuleAction(
-      MainActivity a, int langIdx, int mIdx) {
-    safeRun(a, () -> {
-      String[] mod = COURSE_MODULES[mIdx];
-      String key = "impara_mod_" + langIdx + "_" + mIdx;
-      boolean done = a.prefs.getBoolean(key, false);
-      String langName = LANG_NAMES[langIdx];
-      String tutor = LANG_TUTORS[langIdx];
-      final AlertDialog[] holder = new AlertDialog[1];
-
-      LinearLayout box = dialogHeader(
-        a, LANG_FLAGS[langIdx] + " " + langName + " · " + getLevel(a),
-        mod[0]);
-
-      box.addView(buildOptionRow(
-        a, "Aa", "Estudiar 520+ Frases Offline",
-        "Frases con audio y buscador sin internet", () -> {
-          if (holder[0] != null) holder[0].dismiss();
-          openVocabPack(a);
-        }), rowGap(a, 7));
-
-      box.addView(buildOptionRow(
-        a, "▶", "Practicar clase con " + tutor,
-        "En su propia ventana de " + langName, () -> {
-          if (holder[0] != null) holder[0].dismiss();
-          openFreeAiInRoom(a, langName, langIdx, 1, mod[0]);
-        }), rowGap(a, 7));
-
-      box.addView(buildOptionRow(
-        a, "★", "Hacer Quiz Offline del idioma",
-        "5 preguntas con puntaje y +30 XP", () -> {
-          if (holder[0] != null) holder[0].dismiss();
-          openOfflineQuiz(a);
-        }), rowGap(a, 7));
-
-      box.addView(buildOptionRow(
-        a, done ? "✓" : "○",
-        done ? "Marcar como pendiente" : "Marcar completado (+25 XP)",
-        "Actualiza tu progreso en " + langName, () -> {
-          a.prefs.edit().putBoolean(key, !done).apply();
-          if (!done) recordActivity(a, 25);
-          if (holder[0] != null) holder[0].dismiss();
-          a.toast(done ? "Marcado pendiente" : "Módulo completado (+25 XP)");
-          openLanguageWorkspace(a, langIdx, 1);
-        }), rowGap(a, 0));
-
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setNegativeButton("Cerrar", null).create();
-      holder[0] = d;
-      styleDialogWindow(a, d, box);
-    });
-  }
-
-  private static String[][] getVerbList(int langIdx, boolean general) {
-    switch (langIdx) {
-      case 1: return general ? VERBS_IT_GENERAL : VERBS_IT_DAILY;
-      case 2: return general ? VERBS_EN_GENERAL : VERBS_EN_DAILY;
-      case 3: return general ? VERBS_FR_GENERAL : VERBS_FR_DAILY;
-      case 4: return general ? VERBS_PT_GENERAL : VERBS_PT_DAILY;
-      case 5: return general ? VERBS_DE_GENERAL : VERBS_DE_DAILY;
-      case 6: return general ? VERBS_ID_GENERAL : VERBS_ID_DAILY;
-      case 7: return general ? VERBS_TL_GENERAL : VERBS_TL_DAILY;
-      default: return general ? VERBS_EN_GENERAL : VERBS_EN_DAILY;
-    }
-  }
-
-  private static void openVerbConjugator(MainActivity a) {
-    safeRun(a, () -> {
-      int initL = getActiveLang(a);
-      if (initL == 0) initL = 2;
-      final int[] verbLang = { initL };
-      final boolean[] showGeneral = { false };
-
-      LinearLayout root = dialogHeader(
-        a, "CONJUGADOR OFFLINE · 7 IDIOMAS", "Verbos Diarios y Generales");
-
-      HorizontalScrollView langScroll = new HorizontalScrollView(a);
-      langScroll.setHorizontalScrollBarEnabled(false);
-      LinearLayout langRow = new LinearLayout(a);
-      langRow.setOrientation(LinearLayout.HORIZONTAL);
-      final TextView[] lBtns = new TextView[7];
-
-      LinearLayout modeRow = new LinearLayout(a);
-      modeRow.setOrientation(LinearLayout.HORIZONTAL);
-      modeRow.setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3));
-      modeRow.setBackground(titaniumCardBg(
-        a, bgCardTop(a), bgCardBot(a), STROKE_TITANIUM, 12));
-      TextView tabDaily = new TextView(a);
-      TextView tabGeneral = new TextView(a);
-
-      EditText search = styledInput(
-        a, "Buscar verbo en idioma o español...", "");
-      ScrollView scroll = new ScrollView(a);
-      LinearLayout list = new LinearLayout(a);
-      list.setOrientation(LinearLayout.VERTICAL);
-      scroll.addView(list);
-
-      final Runnable[] render = new Runnable[1];
-      render[0] = () -> {
-        for (int i = 0; i < 7; i++) {
-          int lId = i + 1;
-          boolean on = (verbLang[0] == lId);
-          lBtns[i].setTextColor(INK);
-          lBtns[i].setBackground(on
-            ? titaniumAccentBtnBg(a, FLAG_ACCENT[lId], FLAG_ACCENT_2[lId], 999)
-            : titaniumCardBg(a, bgBadge(a), bgCardBot(a), STROKE_TITANIUM, 999));
-        }
-        boolean gen = showGeneral[0];
-        tabDaily.setTextColor(!gen ? INK : muted(a));
-        tabDaily.setBackground(!gen
-          ? titaniumAccentBtnBg(a, accent(a), accent2(a), 10) : null);
-        tabGeneral.setTextColor(gen ? INK : muted(a));
-        tabGeneral.setBackground(gen
-          ? titaniumAccentBtnBg(a, accent(a), accent2(a), 10) : null);
-
-        list.removeAllViews();
-        String q = normText(search.getText().toString());
-        String[][] data = getVerbList(verbLang[0], gen);
-
-        for (String[] v : data) {
-          if (q.isEmpty()
-              || normText(v[0]).contains(q)
-              || normText(v[1]).contains(q)) {
-            final String[] verb = v;
-            final int curL = verbLang[0];
-            String title = verb[0] + " (" + verb[1] + ")";
-            list.addView(buildOptionRow(
-              a, LANG_FLAGS[curL], title, "Pres: " + verb[2],
-              () -> showVerbDetail(a, verb, curL)), rowGap(a, 6));
-          }
-        }
-      };
-
-      for (int i = 0; i < 7; i++) {
-        final int langId = i + 1;
-        String lbl = LANG_FLAGS[langId] + " " + LANG_NAMES[langId];
-        TextView b = chipBtn(a, lbl, false, () -> {
-          verbLang[0] = langId;
-          render[0].run();
-        });
-        lBtns[i] = b;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        if (i < 6) lp.setMarginEnd(a.dp(5));
-        langRow.addView(b, lp);
-      }
-      langScroll.addView(langRow);
-      root.addView(langScroll, rowGap(a, 8));
-
-      tabDaily.setText("Diarios & Bar");
-      tabDaily.setGravity(Gravity.CENTER);
-      tabDaily.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-      tabDaily.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-      tabDaily.setPadding(a.dp(4), a.dp(7), a.dp(4), a.dp(7));
-      tabDaily.setOnClickListener(v -> {
-        showGeneral[0] = false;
-        render[0].run();
-      });
-
-      tabGeneral.setText("Lista General");
-      tabGeneral.setGravity(Gravity.CENTER);
-      tabGeneral.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-      tabGeneral.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-      tabGeneral.setPadding(a.dp(4), a.dp(7), a.dp(4), a.dp(7));
-      tabGeneral.setOnClickListener(v -> {
-        showGeneral[0] = true;
-        render[0].run();
-      });
-
-      modeRow.addView(tabDaily, new LinearLayout.LayoutParams(0, -2, 1f));
-      modeRow.addView(tabGeneral, new LinearLayout.LayoutParams(0, -2, 1f));
-      root.addView(modeRow, rowGap(a, 8));
-
-      root.addView(search, rowGap(a, 8));
-      root.addView(scroll, new LinearLayout.LayoutParams(-1, a.dp(300)));
-      render[0].run();
-
-      search.addTextChangedListener(new TextWatcher() {
-        public void beforeTextChanged(
-          CharSequence s, int st, int c, int af) {}
-        public void onTextChanged(
-          CharSequence s, int st, int b, int c) { render[0].run(); }
-        public void afterTextChanged(Editable s) {}
-      });
-
-      AlertDialog dialog = new AlertDialog.Builder(a)
-        .setNegativeButton("Cerrar", null).create();
-      styleDialogWindow(a, dialog, root);
-    });
-  }
-
-  private static void showVerbDetail(MainActivity a, String[] v, int langIdx) {
-    recordActivity(a, 5);
-    int safeL = Math.max(0, Math.min(langIdx, LANG_NAMES.length - 1));
-    String langName = LANG_NAMES[safeL];
-    String thirdLabel = (safeL == 2)
-      ? "Participio" : (safeL >= 6 ? "En curso" : "Imperfecto");
-    ScrollView scroll = new ScrollView(a);
-    String hdr = LANG_FLAGS[safeL] + " " + langName + " · TOCA PARA OÍR";
-    LinearLayout box = dialogHeader(a, hdr, v[0] + " (" + v[1] + ")");
-    box.addView(buildOptionRow(
-      a, "▶", "Presente", v[2],
-      () -> speakInLanguage(a, v[2], safeL)), rowGap(a, 7));
-    box.addView(buildOptionRow(
-      a, "▶", "Pasado", v[3],
-      () -> speakInLanguage(a, v[3], safeL)), rowGap(a, 7));
-    box.addView(buildOptionRow(
-      a, "▶", thirdLabel, v[4],
-      () -> speakInLanguage(a, v[4], safeL)), rowGap(a, 7));
-    box.addView(buildOptionRow(
-      a, "▶", "Futuro", v[5],
-      () -> speakInLanguage(a, v[5], safeL)), rowGap(a, 0));
-    scroll.addView(box);
-
-    AlertDialog d = new AlertDialog.Builder(a)
-      .setPositiveButton("Practicar con " + LANG_TUTORS[safeL], (x, y) ->
-        openFreeAiInRoom(a, langName, safeL, 3, "verbo " + v[0]))
-      .setNegativeButton("Cerrar", null)
-      .create();
-    styleDialogWindow(a, d, scroll);
-  }
-
-  public static void saveFlashcardDirect(MainActivity a, String text) {
-    if (TextUtils.isEmpty(text)) return;
-    try {
-      JSONArray arr = new JSONArray(a.prefs.getString(FLASH_KEY, "[]"));
-      JSONObject card = new JSONObject();
-      card.put("t", text.trim());
-      card.put("lang", getActiveLang(a));
-      card.put("box", 1);
-      arr.put(card);
-      a.prefs.edit().putString(FLASH_KEY, arr.toString()).apply();
-      a.toast("Guardado en Flashcards SRS");
-    } catch (Throwable ignored) {}
-  }
-
-  private static void openFlashcardsSRS(MainActivity a) {
-    try {
-      JSONArray arr = new JSONArray(a.prefs.getString(FLASH_KEY, "[]"));
-      ScrollView scroll = new ScrollView(a);
-      LinearLayout box = dialogHeader(
-        a, "REPETICIÓN INTELIGENTE (SRS)",
-        "Tus Flashcards (" + arr.length() + ")");
-
-      if (arr.length() == 0) {
-        TextView emp = new TextView(a);
-        emp.setText("Aún no tienes flashcards guardadas. Toca ♡.");
-        emp.setTextColor(muted(a));
-        box.addView(emp);
-      } else {
-        for (int i = arr.length() - 1; i >= 0; i--) {
-          final int idx = i;
-          JSONObject c = arr.optJSONObject(i);
-          if (c == null) continue;
-          int l = c.optInt("lang", 1);
-          int lvl = c.optInt("box", 1);
-          String st = (lvl >= 3) ? "Dominada" : (lvl == 2 ? "Repaso" : "Difícil");
-          int fIdx = Math.max(0, Math.min(l, LANG_FLAGS.length - 1));
-          box.addView(buildOptionRow(
-            a, LANG_FLAGS[fIdx], c.optString("t"),
-            "Estado: " + st + " · Toca para evaluar", () -> {
-              speakInLanguage(a, c.optString("t"), l);
-              AlertDialog eval = new AlertDialog.Builder(a)
-                .setTitle("¿Qué tan bien la recordaste?")
-                .setMessage(c.optString("t"))
-                .setPositiveButton("Fácil (+10 XP)", (x, y) -> {
-                  try {
-                    c.put("box", 3);
-                    a.prefs.edit().putString(FLASH_KEY, arr.toString()).apply();
-                    recordActivity(a, 10);
-                    a.toast("Marcada como Dominada");
-                  } catch (Throwable ignored) {}
-                })
-                .setNeutralButton("Bien (+5 XP)", (x, y) -> {
-                  try {
-                    c.put("box", 2);
-                    a.prefs.edit().putString(FLASH_KEY, arr.toString()).apply();
-                    recordActivity(a, 5);
-                    a.toast("En repaso");
-                  } catch (Throwable ignored) {}
-                })
-                .setNegativeButton("Borrar", (x, y) -> {
-                  arr.remove(idx);
-                  a.prefs.edit().putString(FLASH_KEY, arr.toString()).apply();
-                  a.toast("Tarjeta eliminada");
-                })
-                .create();
-              eval.show();
-            }), rowGap(a, 6));
-        }
-      }
-      scroll.addView(box);
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setNegativeButton("Cerrar", null).create();
-      styleDialogWindow(a, d, scroll);
-    } catch (Throwable ignored) {}
-  }
-
-  private static void openFalseFriends(MainActivity a) {
-    ScrollView scroll = new ScrollView(a);
-    LinearLayout box = dialogHeader(a, "TRAMPAS COMUNES", "Falsos Amigos");
-    for (String[] f : FALSE_FRIENDS) {
-      box.addView(buildOptionRow(
-        a, "!", f[0] + " = " + f[1], f[2], null), rowGap(a, 6));
-    }
-    scroll.addView(box);
-    AlertDialog d = new AlertDialog.Builder(a)
-      .setNegativeButton("Cerrar", null).create();
-    styleDialogWindow(a, d, scroll);
-  }
-
-  private static void openShadowingDialog(MainActivity a) {
-    int l = getActiveLang(a);
-    LinearLayout box = dialogHeader(
-      a, "ENTRENADOR DE ACENTO", "Shadowing · " + LANG_NAMES[l]);
-    EditText et = styledInput(
-      a, "Escribe o pega una frase...", DAILY_LESSONS[l][2]);
-    box.addView(et);
-    AlertDialog d = new AlertDialog.Builder(a)
-      .setPositiveButton("Iniciar 1.0x → 0.75x",
-        (x, y) -> startShadowingCycle(a, et.getText().toString()))
-      .setNegativeButton("Cerrar", null)
-      .create();
-    styleDialogWindow(a, d, box);
-  }
-
-  private static void openScenariosDialog(MainActivity a) {
-    int l = getActiveLang(a);
-    String langName = LANG_NAMES[l];
-    LinearLayout box = dialogHeader(
-      a, "PRÁCTICA REAL A BORDO", "Escenarios en " + langName);
-    final AlertDialog[] holder = new AlertDialog[1];
-    String[][] sc = {
-      {"🍸", "Atender huésped VIP en barra", "diálogo"},
-      {"🧊", "Coordinación Bar Boy / Restock", "hielo"},
-      {"⚠", "Manejar alergias y seguridad", "alergia"},
-      {"⭐", "Verbos de servicio rápido", "verbo"}
-    };
-    for (String[] s : sc) {
-      box.addView(buildOptionRow(
-        a, s[0], s[1], "Motor " + LANG_TUTORS[l], () -> {
-          if (holder[0] != null) holder[0].dismiss();
-          openFreeAiInRoom(a, langName, l, 2, s[2]);
-        }), rowGap(a, 7));
-    }
-    AlertDialog d = new AlertDialog.Builder(a)
-      .setNegativeButton("Cerrar", null).create();
-    holder[0] = d;
-    styleDialogWindow(a, d, box);
-  }
-
-  private static void openHistoryDialog(MainActivity a) {
-    try {
-      JSONArray arr = new JSONArray(a.prefs.getString(HIST_KEY, "[]"));
-      ScrollView scroll = new ScrollView(a);
-      LinearLayout box = dialogHeader(
-        a, "HISTORIAL DE CHATS", "Sesiones (" + arr.length() + ")");
-      final AlertDialog[] holder = new AlertDialog[1];
-      box.addView(buildOptionRow(
-        a, "+", "Guardar chat actual ahora",
-        "Guarda la conversación activa", () -> {
-          ChatBubbles.saveCurrentChat(a);
-          if (holder[0] != null) holder[0].dismiss();
-        }), rowGap(a, 8));
-
-      for (int i = arr.length() - 1; i >= 0; i--) {
-        final int idx = i;
-        JSONObject s = arr.optJSONObject(i);
-        if (s == null) continue;
-        JSONArray msgs = s.optJSONArray("msgs");
-        int count = msgs != null ? msgs.length() : 0;
-        box.addView(buildOptionRow(
-          a, "▤", s.optString("title", "Sesión"),
-          count + " mensajes", () -> {
-            if (holder[0] != null) holder[0].dismiss();
-            ChatBubbles.openSavedChat(a, idx);
-          }), rowGap(a, 6));
-      }
-      scroll.addView(box);
-      AlertDialog d = new AlertDialog.Builder(a)
-        .setNegativeButton("Cerrar", null).create();
-      holder[0] = d;
-      styleDialogWindow(a, d, scroll);
-    } catch (Throwable ignored) {}
-  }
-
-  private static void openBackupDialog(MainActivity a) {
-    LinearLayout box = dialogHeader(
-      a, "RESPALDO LOCAL", "Exportar o Restaurar Progreso");
-    EditText et = styledInput(
-      a, "Pega aquí tu respaldo JSON para restaurar...", "");
-    box.addView(et);
-    AlertDialog d = new AlertDialog.Builder(a)
-      .setPositiveButton("Copiar respaldo", (x, y) -> {
-        try {
-          JSONObject bk = new JSONObject();
-          bk.put("xp", a.prefs.getInt(XP_KEY, 0));
-          bk.put("streak", a.prefs.getInt(STREAK_KEY, 1));
-          bk.put("flash", a.prefs.getString(FLASH_KEY, "[]"));
-          bk.put("rooms", a.prefs.getString(ROOMS_KEY, "[]"));
-          ClipboardManager cm = (ClipboardManager)
-            a.getSystemService(Context.CLIPBOARD_SERVICE);
-          if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("Backup", bk.toString()));
-          }
-          a.toast("Respaldo JSON copiado");
-        } catch (Throwable ignored) {}
-      })
-      .setNeutralButton("Restaurar", (x, y) -> {
-        try {
-          JSONObject bk = new JSONObject(et.getText().toString().trim());
-          SharedPreferences.Editor ed = a.prefs.edit();
-          if (bk.has("xp")) ed.putInt(XP_KEY, bk.optInt("xp"));
-          if (bk.has("streak")) ed.putInt(STREAK_KEY, bk.optInt("streak"));
-          if (bk.has("flash")) ed.putString(FLASH_KEY, bk.optString("flash"));
-          if (bk.has("rooms")) ed.putString(ROOMS_KEY, bk.optString("rooms"));
-          ed.apply();
-          a.toast("Progreso restaurado");
-        } catch (Throwable t) {
-          a.toast("JSON inválido");
-        }
-      })
-      .setNegativeButton("Cerrar", null)
-      .create();
-    styleDialogWindow(a, d, box);
-  }
-
-  public static void recordActivity(MainActivity a, int gainedXp) {
-    try {
-      SharedPreferences prefs = a.prefs;
-      int today = Calendar.getInstance().get(Calendar.DAY_OF_YEAR);
-      int last = prefs.getInt(LAST_DAY_KEY, -1);
-      int streak = prefs.getInt(STREAK_KEY, 0);
-      if (last != today) {
-        streak = (last == today - 1) ? streak + 1 : 1;
-        prefs.edit()
-          .putInt(LAST_DAY_KEY, today)
-          .putInt(STREAK_KEY, streak)
-          .apply();
-      }
-      int nextXp = prefs.getInt(XP_KEY, 0) + Math.max(0, gainedXp);
-      prefs.edit().putInt(XP_KEY, nextXp).apply();
-    } catch (Throwable ignored) {}
-  }
-
-  // ===== DATOS OFFLINE COMPLETOS (8 IDIOMAS) =====
-  private static final String[][] DAILY_LESSONS = {
-    {"Upselling VIP en Barra", "Ofrece siempre dos opciones concretas.",
-      "¿Le gustaría probar nuestro Negroni clásico?", "Sugerencia elegante",
-      "Tono cálido y seguro", "¿Prefiere su bebida sola o con hielo grande?",
-      "Pregunta profesional", "Claridad y cortesía"},
-    {"Saludo VIP en Italiano", "Usa 'Lei' y 'Desidera' con huéspedes.",
-      "Buonasera, cosa gradisce da bere stasera?", "Buenas noches, ¿qué desea beber?",
-      "buo-na-sé-ra, kó-za gra-dí-she", "Desidera con ghiaccio o liscio?",
-      "¿Lo desea con hielo o solo?", "de-zí-de-ra kon guiá-cho o lí-sho"},
-    {"5-Star Bar Service", "Usa 'Would you care for...' en vez de 'What do you want?'.",
-      "Good evening! Would you care for a classic Negroni?", "¡Buenas noches! ¿Le apetece un Negroni?",
-      "gud ív-ning, wud yu ker for...", "Would you like that neat or on the rocks?",
-      "¿Lo prefiere solo o con hielo?", "nit or on de roks"},
-    {"Hospitalité au Bar", "Di siempre 'Bonjour/Bonsoir' antes de preguntar.",
-      "Bonsoir, que désirez-vous boire ce soir ?", "Buenas noches, ¿qué desea beber?",
-      "bon-suár, ke de-zi-ré-vu buár", "Avec glaçons ou sans glaçons ?",
-      "¿Con hielo o sin hielo?", "a-vék gla-són u san gla-són"},
-    {"Atendimento no Bar", "En Brasil, D+i = YI y T+i = CHI.",
-      "Boa noite! O que gostaria de beber?", "¡Buenas noches! ¿Qué le gustaría beber?",
-      "bó-a nói-chi, u ki gos-ta-ría", "Prefere com gelo ou sem gelo?",
-      "¿Prefiere con hielo o sin hielo?", "kom yé-lu u seim yé-lu"},
-    {"Service an der Bar", "El verbo va en posición 2 y usa 'Sie' formal.",
-      "Guten Abend! Was möchten Sie gerne trinken?", "¡Buenas noches! ¿Qué le gustaría beber?",
-      "gú-ten á-bent, vas mój-ten zi", "Mit Eis oder ohne Eis?",
-      "¿Con hielo o sin hielo?", "mit ais ó-der ó-ne ais"},
-    {"Bahasa Indonesia a Bordo", "Los verbos NO se conjugan: sudah (pasado), akan (futuro).",
-      "Selamat pagi! Bisa bantu saya ambil es batu?", "¡Buenos días! ¿Me ayudas con hielo?",
-      "se-lá-mat pá-gui, bí-sa bán-tu", "Terima kasih banyak, teman!",
-      "¡Muchas gracias, amigo!", "te-rí-ma ká-sij bá-ñak"},
-    {"Tagalo con Compañeros", "Agrega 'po' para mostrar respeto y cariño.",
-      "Magandang umaga po! Puwede bang patulong sa bar?", "¡Buenos días! ¿Me ayudas en la barra?",
-      "ma-gan-dáng u-má-ga po", "Maraming salamat po, kuya!",
-      "¡Muchas gracias, hermano!", "ma-rá-ming sa-lá-mat po"}
+  private static String htmlPart2BodyAnd3D() {
+    return """
+<body>
+<canvas id="bg3d"></canvas>
+<div class="shell">
+  <header class="hud">
+    <div class="orb b3d">3D</div>
+    <div>
+      <div class="btitle">PARLORA 3D</div>
+      <div id="xpB" class="xp">⚡ 240 XP · Offline</div>
+    </div>
+    <div class="sp"></div>
+    <button onclick="openLangs()" class="g3d pill"><span id="lFl">🇵🇭</span><span id="lNm">Tagalo</span>▾</button>
+    <button onclick="nextCardStyle()" class="g3d pill" style="color:var(--acc)">✦<span id="cSt">Flip</span></button>
+    <button onclick="goSofia()" class="g3d pill" title="Volver a Sofía Italiano">🇮🇹</button>
+  </header>
+  <main id="main" class="main"></main>
+  <nav class="dock">
+    <button id="t0" onclick="setTab(0)" class="ntab"><span class="ic">🎓</span><span>Escolar</span></button>
+    <button id="t1" onclick="setTab(1)" class="ntab"><span class="ic">📚</span><span>Vocab</span></button>
+    <button id="t2" onclick="setTab(2)" class="ntab"><span class="ic">🌎</span><span>Vida Real</span></button>
+    <button id="t3" onclick="setTab(3)" class="ntab"><span class="ic">🗂️</span><span>Mis Cursos</span></button>
+    <button id="t4" onclick="setTab(4)" class="ntab"><span class="ic">🎮</span><span>Otros</span></button>
+  </nav>
+</div>
+<div id="mov" class="mov" onclick="if(event.target===this)closeM()">
+  <div class="mbox g3d">
+    <div class="mhead">
+      <div style="min-width:0"><div id="mEye" class="eye"></div><h2 id="mTit" class="mtit2"></h2></div>
+      <button onclick="closeM()" class="cx">✕</button>
+    </div>
+    <div id="mBod" class="mbod"></div>
+    <div id="mFt" class="mfoot"></div>
+  </div>
+</div>
+<div id="tst" class="toast"></div>
+<script>
+const BR = window.AndroidStudio || null;
+let rX=0.35, rY=0, tX=0.35, tY=0, drg=false, lx=0, ly=0, accHex='#38bdf8';
+const stars = Array.from({length:110},()=>({x:(Math.random()-.5)*10,y:(Math.random()-.5)*10,z:(Math.random()-.5)*8}));
+
+function init3D(){
+  const cv=document.getElementById('bg3d'), cx=cv.getContext('2d');
+  const rs=()=>{const d=Math.min(window.devicePixelRatio||1,2);cv.width=innerWidth*d;cv.height=innerHeight*d;cx.setTransform(d,0,0,d,0,0);};
+  rs(); addEventListener('resize',rs);
+  const dn=(x,y)=>{drg=true;lx=x;ly=y;};
+  const mv=(x,y)=>{if(!drg)return;tY+=(x-lx)*.008;tX+=(y-ly)*.006;lx=x;ly=y;};
+  const up=()=>{drg=false;};
+  addEventListener('touchstart',e=>{if(e.touches[0])dn(e.touches[0].clientX,e.touches[0].clientY);},{passive:true});
+  addEventListener('touchmove',e=>{if(e.touches[0])mv(e.touches[0].clientX,e.touches[0].clientY);},{passive:true});
+  addEventListener('touchend',up);
+  addEventListener('mousedown',e=>dn(e.clientX,e.clientY));
+  addEventListener('mousemove',e=>mv(e.clientX,e.clientY));
+  addEventListener('mouseup',up);
+  const pj=(x,y,z,w,h,rx,ry)=>{
+    const cy=Math.cos(ry),sy=Math.sin(ry),x1=x*cy-z*sy,z1=x*sy+z*cy;
+    const c2=Math.cos(rx),s2=Math.sin(rx),y2=y*c2-z1*s2,z2=y*s2+z1*c2;
+    const sc=400/(400+(z2+5.4)*56);
+    return {x:w*.5+x1*110*sc,y:h*.34+y2*110*sc,s:sc};
   };
+  function loop(ts){
+    const w=innerWidth,h=innerHeight,t=ts*.001;
+    tY+=.0035; rX+=(tX-rX)*.08; rY+=(tY-rY)*.08;
+    cx.fillStyle='#040711'; cx.fillRect(0,0,w,h);
+    const g=cx.createRadialGradient(w*.5,h*.34,8,w*.5,h*.34,Math.min(w,h)*.55);
+    g.addColorStop(0,accHex+'38'); g.addColorStop(.6,accHex+'0a'); g.addColorStop(1,'rgba(4,7,17,0)');
+    cx.fillStyle=g; cx.fillRect(0,0,w,h);
+    cx.fillStyle='rgba(224,242,254,.65)';
+    for(const st of stars){const p=pj(st.x,st.y,st.z,w,h,rX*.3,rY*.4+t*.05);if(p.s>0){cx.beginPath();cx.arc(p.x,p.y,Math.max(.8,2*p.s),0,6.28);cx.fill();}}
+    cx.strokeStyle=accHex+'55'; cx.lineWidth=1;
+    const R=1.6;
+    for(let la=-60;la<=60;la+=30){const ph=la*Math.PI/180,rl=R*Math.cos(ph),yl=R*Math.sin(ph);cx.beginPath();for(let lo=0;lo<=360;lo+=20){const th=lo*Math.PI/180,p=pj(rl*Math.cos(th),yl,rl*Math.sin(th),w,h,rX,rY);lo===0?cx.moveTo(p.x,p.y):cx.lineTo(p.x,p.y);}cx.stroke();}
+    for(let lo=0;lo<180;lo+=30){const th=lo*Math.PI/180;cx.beginPath();for(let la=0;la<=360;la+=20){const ph=la*Math.PI/180,p=pj(R*Math.cos(ph)*Math.cos(th),R*Math.sin(ph),R*Math.cos(ph)*Math.sin(th),w,h,rX,rY);la===0?cx.moveTo(p.x,p.y):cx.lineTo(p.x,p.y);}cx.stroke();}
+    cx.strokeStyle=accHex+'88'; cx.lineWidth=1.5;
+    [2.25,2.7].forEach((rd,ix)=>{cx.beginPath();for(let a=0;a<=360;a+=15){const th=a*Math.PI/180,p=pj(rd*Math.cos(th),Math.sin(th*2+t)*(ix?-.4:.32),rd*Math.sin(th),w,h,rX+(ix?-.7:.7),rY*(ix?-.6:1.1));a===0?cx.moveTo(p.x,p.y):cx.lineTo(p.x,p.y);}cx.stroke();});
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+""";
+  }
 
-  private static final String[] DEFAULT_BOARDS = {
-    "PIZARRÓN BAR PRO:\n• Cítricos/crema = SHAKE\n• Solo licores = STIR\n• Protocolo LAST: Listen, Apologize, Solve, Thank",
-    "PIZARRÓN ITALIANO:\n• C+e/i = CH (ciao)\n• G+e/i = Y (gelato)\n• GN = Ñ | GLI = LLI\n• Vorrei = Quisiera",
-    "PIZARRÓN INGLÉS BAR:\n• Neat = solo\n• Up = frío sin hielo\n• On the rocks = con hielo\n• Behind you! = ¡Paso detrás!",
-    "PIZARRÓN FRANCÉS:\n• OU = u | OI = ua | EAU = o\n• S/T/D finales son mudas\n• Siempre di Bonjour/Bonsoir primero",
-    "PIZARRÓN PORTUGUÉS:\n• D+i = YI (dia)\n• T+i = CHI (noite)\n• Pois não = Con mucho gusto",
-    "PIZARRÓN ALEMÁN:\n• EI = ai | IE = i larga\n• W = v | V = f | SCH = sh\n• Sustantivos siempre en Mayúscula",
-    "PIZARRÓN INDONESIO:\n• Cero conjugaciones\n• Sudah = pasado | Sedang = ahora | Akan = futuro\n• Siap! = ¡A la orden!",
-    "PIZARRÓN FILIPINO:\n• Po = respeto (Salamat po)\n• Kuya = hermano | Ate = hermana\n• Tara! = ¡Vamos! | Sige = ¡Dale!"
-  };
+  private static String htmlPart3Data() {
+    return """
+const LANGS=[
+  {id:'TL',name:'Filipino / Tagalo',short:'Tagalo',flag:'🇵🇭',acc:'#38bdf8',acc2:'#facc15',ct:'Filipinas',greet:'Kumusta ka!',wel:'Maligayang pagdating!',
+   alpha:'A, B, K, D, E, G, H, I, L, M, N, NG, O, P, R, S, T, U, W, Y',vow:'A, E, I, O, U — Igual al español',syl:'BA-BE-BI-BO-BU · KA-KE-KI · NGA-NGE-NGI',
+   col:[['Pula','Rojo'],['Asul','Azul'],['Dilaw','Amarillo'],['Berde','Verde'],['Puti','Blanco'],['Itim','Negro']],
+   ani:[['Aso','Perro'],['Pusa','Gato'],['Ibon','Pájaro'],['Isda','Pez'],['Kalabaw','Búfalo']],
+   num:[['1','Isa'],['2','Dalawa'],['3','Tatlo'],['4','Apat'],['5','Lima'],['10','Sampu'],['20','Dalawampu'],['50','Limampu'],['100','Isang daan']],
+   math:[['1 + 1 = 2','Isa dagdag isa ay dalawa'],['5 - 2 = 3','Lima bawas dalawa ay tatlo'],['3 × 4 = 12','Tatlo beses apat ay labindalawa'],['10 ÷ 2 = 5','Sampu hatiin sa dalawa ay lima']],
+   pro:[['Ako','Yo'],['Ikaw / Ka','Tú'],['Siya','Él / Ella'],['Tayo','Nosotros (incl.)'],['Kami','Nosotros (excl.)'],['Sila','Ellos']],
+   gram:[['Pasado','Kumain ako (Comí) · Uminom ako (Bebí)'],['Presente','Kumakain ako (Como) · Umiinom ako (Bebo)'],['Futuro','Kakain ako (Comeré) · Iinom ako (Beberé)']],
+   story:['Ang Bartender','Tuwing gabi, masayang nagtatrabaho si German sa barko at gumagawa ng masarap na inumin.','Cada noche, German trabaja feliz en el barco preparando bebidas deliciosas.'],
+   sci:[['Araw','Sol'],['Dagat','Mar'],['Hangin','Viento'],['Ulan','Lluvia'],['Tubig','Agua']],
+   cult:['Respeto con Po y Kuya','Agregar po muestra respeto. Kuya (hermano) y Ate (hermana) generan amistad inmediata a bordo.'],
+   love:[['Mahal kita','Te amo'],['Gusto kita','Me gustas'],['Ang ganda mo','Qué hermosa eres'],['Namimiss kita','Te extraño']],
+   slang:[['Tara!','¡Vamos!'],['Lodi!','¡Ídolo!'],['Sige!','¡Dale!'],['Petmalu!','¡Brutal!'],['Ingat!','¡Cuídate!']],
+   bar:[['Gusto mo ba ng yelo?','¿Quieres hielo?'],['Puwede bang patulong sa baso?','¿Me ayudas con los vasos?'],['Heto na po ang inumin ninyo.','Aquí tiene su bebida.']]},
+  {id:'ID',name:'Indonesio',short:'Indonesio',flag:'🇮🇩',acc:'#fb7185',acc2:'#f97316',ct:'Indonesia',greet:'Apa kabar?',wel:'Selamat datang!',
+   alpha:'A–Z (C suena CH, G siempre suave)',vow:'A, E, I, O, U — Sonidos limpios',syl:'BA-BI-BU · CA(cha)-CI · NGA-NGI-NGU',
+   col:[['Merah','Rojo'],['Biru','Azul'],['Kuning','Amarillo'],['Hijau','Verde'],['Putih','Blanco'],['Hitam','Negro']],
+   ani:[['Anjing','Perro'],['Kucing','Gato'],['Burung','Pájaro'],['Ikan','Pez'],['Komodo','Dragón de Komodo']],
+   num:[['1','Satu'],['2','Dua'],['3','Tiga'],['4','Empat'],['5','Lima'],['10','Sepuluh'],['20','Dua puluh'],['100','Seratus']],
+   math:[['1 + 1 = 2','Satu tambah satu sama dengan dua'],['5 - 2 = 3','Lima kurang dua sama dengan tiga'],['3 × 4 = 12','Tiga kali empat sama dengan dua belas'],['10 ÷ 2 = 5','Sepuluh bagi dua sama dengan lima']],
+   pro:[['Saya / Aku','Yo'],['Kamu / Anda','Tú / Usted'],['Dia','Él / Ella'],['Kita','Nosotros'],['Mereka','Ellos']],
+   gram:[['Pasado','Saya sudah minum (Ya bebí)'],['Presente','Saya sedang minum (Bebo ahora)'],['Futuro','Saya akan minum (Beberé)']],
+   story:['Teman di Kapal','German bekerja di bar kapal pesiar. Teman dari Indonesia selalu membantu dengan semangat.','German trabaja en el bar del crucero y sus amigos de Indonesia siempre ayudan con ánimo.'],
+   sci:[['Matahari','Sol'],['Laut','Mar'],['Angin','Viento'],['Hujan','Lluvia'],['Air','Agua']],
+   cult:['Cultura Mas y Mbak','Llama Mas o Mbak a compañeros y di Terima kasih banyak.'],
+   love:[['Aku cinta kamu','Te amo'],['Kamu cantik sekali','Eres muy hermosa'],['Aku kangen kamu','Te extraño']],
+   slang:[['Siap!','¡Listo!'],['Mantap!','¡Brutal!'],['Santai aja','¡Relájate!'],['Semangat!','¡Ánimo!']],
+   bar:[['Mau pakai es batu?','¿Quiere con hielo?'],['Bisa bantu ambil gelas?','¿Me ayudas con los vasos?'],['Ini minumannya, silakan!','¡Aquí está su bebida!']]},
+  {id:'IT',name:'Italiano',short:'Italiano',flag:'🇮🇹',acc:'#34d399',acc2:'#f43f5e',ct:'Italia',greet:'Ciao, come stai?',wel:'Benvenuto!',
+   alpha:'21 letras. C+e/i=CH, G+e/i=Y, GN=Ñ, GLI=LLI',vow:'A, E, I, O, U — Abiertas y musicales',syl:'CIA(cha) · GHI(gui) · GNA(ña) · SCI(shi)',
+   col:[['Rosso','Rojo'],['Blu','Azul'],['Giallo','Amarillo'],['Verde','Verde'],['Bianco','Blanco'],['Nero','Negro']],
+   ani:[['Cane','Perro'],['Gatto','Gato'],['Uccello','Pájaro'],['Pesce','Pez'],['Lupo','Lobo']],
+   num:[['1','Uno'],['2','Due'],['3','Tre'],['4','Quattro'],['5','Cinque'],['10','Dieci'],['20','Venti'],['100','Cento']],
+   math:[['1 + 1 = 2','Uno più uno fa due'],['5 - 2 = 3','Cinque meno due fa tre'],['3 × 4 = 12','Tre per quattro fa dodici'],['10 ÷ 2 = 5','Dieci diviso due fa cinque']],
+   pro:[['Io','Yo'],['Tu','Tú'],['Lui / Lei','Él / Ella / Usted'],['Noi','Nosotros'],['Loro','Ellos']],
+   gram:[['Pasado','Ho bevuto / Sono andato'],['Presente','Bevo / Preparo'],['Futuro','Berrò / Preparerò']],
+   story:['Una Sera al Bar','Stasera German prepara un Negroni perfetto con ghiaccio grande e scorza di arancia.','Esta noche German prepara un Negroni perfecto con hielo grande y naranja.'],
+   sci:[['Sole','Sol'],['Mare','Mar'],['Vento','Viento'],['Pioggia','Lluvia'],['Acqua','Agua']],
+   cult:['El Aperitivo','Usa Lei y Vorrei con huéspedes. Spritz y Negroni son tradición.'],
+   love:[['Ti amo','Te amo'],['Mi piaci tanto','Me gustas mucho'],['Sei bellissima','Eres bellísima']],
+   slang:[['Figurati!','¡Faltaría más!'],['Dai!','¡Vamos!'],['Magari!','¡Ojalá!'],['Boh!','¡Ni idea!']],
+   bar:[['Desidera con ghiaccio o liscio?','¿Con hielo o solo?'],['Arriva subito!','¡Sale enseguida!'],['Le consiglio il nostro Negroni.','Le recomiendo nuestro Negroni.']]},
+  {id:'EN',name:'Inglés',short:'Inglés',flag:'🇺🇸',acc:'#60a5fa',acc2:'#f43f5e',ct:'EE.UU./UK',greet:'Hey! How is it going?',wel:'Welcome aboard!',
+   alpha:'A–Z (26 letras). Atención a TH, R suave y vocales largas',vow:'A(ei), E(i), I(ai), O(ou), U(iu)',syl:'SH(shake) · CH(cheers) · TH(thank)',
+   col:[['Red','Rojo'],['Blue','Azul'],['Yellow','Amarillo'],['Green','Verde'],['White','Blanco'],['Black','Negro']],
+   ani:[['Dog','Perro'],['Cat','Gato'],['Bird','Pájaro'],['Fish','Pez'],['Dolphin','Delfín']],
+   num:[['1','One'],['2','Two'],['3','Three'],['4','Four'],['5','Five'],['10','Ten'],['20','Twenty'],['100','One hundred']],
+   math:[['1 + 1 = 2','One plus one equals two'],['5 - 2 = 3','Five minus two equals three'],['3 × 4 = 12','Three times four equals twelve'],['10 ÷ 2 = 5','Ten divided by two equals five']],
+   pro:[['I','Yo'],['You','Tú / Usted'],['He / She','Él / Ella'],['We','Nosotros'],['They','Ellos']],
+   gram:[['Pasado','I poured / I went'],['Presente','I pour / I am pouring'],['Futuro','I will pour']],
+   story:['Sunset on Deck','German crafts two crisp Espresso Martinis with a warm smile at sunset.','German prepara dos Espresso Martinis con una cálida sonrisa al atardecer.'],
+   sci:[['Sun','Sol'],['Ocean','Océano'],['Wind','Viento'],['Rain','Lluvia'],['Water','Agua']],
+   cult:['Servicio 5 Estrellas','Usa My pleasure, May I suggest y Would you care for.'],
+   love:[['I love you','Te amo'],['I really like you','Me gustas mucho'],['You look stunning','Te ves increíble']],
+   slang:[['My pleasure!','¡Un placer!'],['Coming right up!','¡Sale ya!'],['No worries!','¡Sin problema!']],
+   bar:[['Neat or on the rocks?','¿Solo o con hielo?'],['Behind you!','¡Paso detrás!'],['May I suggest our reserve tequila?','¿Sugiero tequila reserva?']]},
+  {id:'DE',name:'Alemán',short:'Alemán',flag:'🇩🇪',acc:'#fbbf24',acc2:'#ef4444',ct:'Alemania',greet:'Hallo! Wie geht es dir?',wel:'Herzlich willkommen!',
+   alpha:'A–Z + Ä,Ö,Ü,ß. EI=ai, IE=i, W=v, V=f, SCH=sh',vow:'A, E, I, O, U + Ä, Ö, Ü',syl:'SCHA · EI(Eis) · IE(Bier)',
+   col:[['Rot','Rojo'],['Blau','Azul'],['Gelb','Amarillo'],['Grün','Verde'],['Weiß','Blanco'],['Schwarz','Negro']],
+   ani:[['Hund','Perro'],['Katze','Gato'],['Vogel','Pájaro'],['Fisch','Pez'],['Bär','Oso']],
+   num:[['1','Eins'],['2','Zwei'],['3','Drei'],['4','Vier'],['5','Fünf'],['10','Zehn'],['20','Zwanzig'],['100','Hundert']],
+   math:[['1 + 1 = 2','Eins plus eins ist zwei'],['5 - 2 = 3','Fünf minus zwei ist drei'],['3 × 4 = 12','Drei mal vier ist zwölf'],['10 ÷ 2 = 5','Zehn geteilt durch zwei ist fünf']],
+   pro:[['Ich','Yo'],['Du','Tú'],['Er / Sie','Él / Ella'],['Wir','Nosotros'],['Sie','Usted']],
+   gram:[['Pasado','Ich habe getrunken'],['Presente','Ich trinke'],['Futuro','Ich werde trinken']],
+   story:['An der Bar','Die Gäste bestellen ein kaltes Bier und einen Gin Tonic.','Los huéspedes piden una cerveza fría y un Gin Tonic.'],
+   sci:[['Sonne','Sol'],['Meer','Mar'],['Wind','Viento'],['Regen','Lluvia'],['Wasser','Agua']],
+   cult:['Cortesía Alemana','Sustantivos con mayúscula y Sie formal con clientes.'],
+   love:[['Ich liebe dich','Te amo'],['Ich mag dich sehr','Me gustas mucho'],['Du bist wunderschön','Eres hermosa']],
+   slang:[['Alles klar!','¡Todo claro!'],['Feierabend!','¡Fin del turno!'],['Genau!','¡Exacto!'],['Prost!','¡Salud!']],
+   bar:[['Mit Eis oder ohne Eis?','¿Con hielo o sin hielo?'],['Kommt sofort!','¡Sale enseguida!'],['Was möchten Sie trinken?','¿Qué desea beber?']]},
+  {id:'FR',name:'Francés',short:'Francés',flag:'🇫🇷',acc:'#818cf8',acc2:'#f43f5e',ct:'Francia',greet:'Bonjour ! Comment ça va ?',wel:'Bienvenue à bord !',
+   alpha:'A–Z con acentos. OU=u, OI=ua, EAU=o',vow:'A, E, I, O, U + nasales',syl:'CH(sh) · OI(ua) · OU(u) · GN(ñ)',
+   col:[['Rouge','Rojo'],['Bleu','Azul'],['Jaune','Amarillo'],['Vert','Verde'],['Blanc','Blanco'],['Noir','Negro']],
+   ani:[['Chien','Perro'],['Chat','Gato'],['Oiseau','Pájaro'],['Poisson','Pez'],['Lion','León']],
+   num:[['1','Un'],['2','Deux'],['3','Trois'],['4','Quatre'],['5','Cinq'],['10','Dix'],['20','Vingt'],['100','Cent']],
+   math:[['1 + 1 = 2','Un plus un égale deux'],['5 - 2 = 3','Cinq moins deux égale trois'],['3 × 4 = 12','Trois fois quatre égale douze'],['10 ÷ 2 = 5','Dix divisé par deux égale cinq']],
+   pro:[['Je','Yo'],['Tu','Tú'],['Il / Elle','Él / Ella'],['Nous','Nosotros'],['Vous','Usted']],
+   gram:[['Pasado','J’ai bu / Je suis allé'],['Presente','Je bois / Je prépare'],['Futuro','Je boirai']],
+   story:['Service Élégant','German sourit et prépare un Espresso Martini avec élégance.','German sonríe y prepara un Espresso Martini con elegancia.'],
+   sci:[['Soleil','Sol'],['Mer','Mar'],['Vent','Viento'],['Pluie','Lluvia'],['Eau','Agua']],
+   cult:['Regla Bonjour','Di siempre Bonjour o Bonsoir antes de preguntar.'],
+   love:[['Je t’aime','Te amo'],['Tu me plais beaucoup','Me gustas mucho'],['Tu es magnifique','Eres magnífica']],
+   slang:[['Pas de souci !','¡Sin problema!'],['C’est nickel !','¡Impecable!'],['Santé !','¡Salud!']],
+   bar:[['Avec glaçons ou sans glaçons ?','¿Con hielo o sin hielo?'],['Voici votre cocktail !','¡Aquí tiene su cóctel!'],['Que désirez-vous boire ?','¿Qué desea beber?']]},
+  {id:'PT',name:'Portugués',short:'Portugués',flag:'🇧🇷',acc:'#22c55e',acc2:'#facc15',ct:'Brasil',greet:'Olá! Tudo bem?',wel:'Seja bem-vindo!',
+   alpha:'A–Z + ç, ã, õ. D+i=YI, T+i=CHI',vow:'A, E, I, O, U + ÃO',syl:'DI(yi) · TI(chi) · LH(ll) · NH(ñ)',
+   col:[['Vermelho','Rojo'],['Azul','Azul'],['Amarelo','Amarillo'],['Verde','Verde'],['Branco','Blanco'],['Preto','Negro']],
+   ani:[['Cachorro','Perro'],['Gato','Gato'],['Pássaro','Pájaro'],['Peixe','Pez'],['Tucano','Tucán']],
+   num:[['1','Um'],['2','Dois'],['3','Três'],['4','Quatro'],['5','Cinco'],['10','Dez'],['20','Vinte'],['100','Cem']],
+   math:[['1 + 1 = 2','Um mais um é igual a dois'],['5 - 2 = 3','Cinco menos dois é igual a três'],['3 × 4 = 12','Três vezes quatro é igual a doze'],['10 ÷ 2 = 5','Dez dividido por dois é igual a cinco']],
+   pro:[['Eu','Yo'],['Você','Tú / Usted'],['Ele / Ela','Él / Ella'],['Nós','Nosotros'],['Eles','Ellos']],
+   gram:[['Pasado','Eu bebi / Eu preparei'],['Presente','Eu bebo / Eu preparo'],['Futuro','Eu vou beber']],
+   story:['Noite no Deck','German prepara uma Caipirinha de limão bem gelada com alegria.','German prepara una Caipirinha bien fría con alegría.'],
+   sci:[['Sol','Sol'],['Mar','Mar'],['Vento','Viento'],['Chuva','Lluvia'],['Água','Agua']],
+   cult:['Calidez Brasileña','Pois não significa Con mucho gusto. Obrigado/Obrigada.'],
+   love:[['Eu te amo','Te amo'],['Gosto muito de você','Me gustas mucho'],['Você é linda','Eres linda']],
+   slang:[['Beleza!','¡Genial!'],['Valeu!','¡Gracias!'],['Bora!','¡Vamos!'],['Show de bola!','¡Excelente!']],
+   bar:[['Com gelo ou sem gelo?','¿Con hielo o sin hielo?'],['Aqui está sua bebida!','¡Aquí está su bebida!'],['O que gostaria de beber?','¿Qué le gustaría beber?']]},
+  {id:'ES',name:'Español',short:'Español',flag:'🇪🇸',acc:'#f59e0b',acc2:'#ef4444',ct:'Hispanoamérica',greet:'¡Hola! ¿Cómo estás?',wel:'¡Bienvenido a bordo!',
+   alpha:'27 letras incluyendo la Ñ',vow:'A, E, I, O, U',syl:'BA-BE-BI · CHA-CHE · ÑA-ÑE',
+   col:[['Rojo','Red'],['Azul','Blue'],['Amarillo','Yellow'],['Verde','Green'],['Blanco','White'],['Negro','Black']],
+   ani:[['Perro','Dog'],['Gato','Cat'],['Pájaro','Bird'],['Pez','Fish'],['Delfín','Dolphin']],
+   num:[['1','Uno'],['2','Dos'],['3','Tres'],['4','Cuatro'],['5','Cinco'],['10','Diez'],['20','Veinte'],['100','Cien']],
+   math:[['1 + 1 = 2','Uno más uno igual a dos'],['5 - 2 = 3','Cinco menos dos igual a tres'],['3 × 4 = 12','Tres por cuatro igual a doce'],['10 ÷ 2 = 5','Diez entre dos igual a cinco']],
+   pro:[['Yo','I'],['Tú / Usted','You'],['Él / Ella','He / She'],['Nosotros','We'],['Ellos','They']],
+   gram:[['Pasado','Preparé / Serví'],['Presente','Preparo / Sirvo'],['Futuro','Prepararé / Voy a servir']],
+   story:['Excelencia VIP','Cada turno es una oportunidad para crear una gran experiencia.','Every shift is a chance to create a great experience.'],
+   sci:[['Sol','Sun'],['Mar','Sea'],['Viento','Wind'],['Lluvia','Rain'],['Agua','Water']],
+   cult:['Hospitalidad Latina','Cercanía, energía positiva y profesionalismo a bordo.'],
+   love:[['Te amo','I love you'],['Me encantas','I adore you'],['Eres increíble','You are amazing']],
+   slang:[['¡Pura vida!','Todo genial'],['¡Qué chido!','Qué genial'],['¡De una!','¡Claro!']],
+   bar:[['¿Con hielo grande o solo?','Large ice or neat?'],['¿Le recomiendo un Negroni?','May I recommend a Negroni?'],['¡Sale enseguida!','Coming right up!']]}
+];
 
-  private static final String[][][] VOCAB_PACK = {
-    { // 0 ES
-      {"Saludos","Buenas noches, bienvenido al salón.","Saludo formal VIP","bué-nas nó-ches"},
-      {"Saludos","Es un placer atenderle esta noche.","Cortesía 5 estrellas","es un pla-sér"},
-      {"Bar VIP","¿Prefiere su bebida sola o con hielo grande?","Pregunta de destilados","só-la o kon ié-lo"},
-      {"Bar VIP","¿Desea mejorar a nuestro destilado reserva?","Upselling profesional","des-ti-lá-do re-sér-va"},
-      {"Crucero","Paso detrás de ti con cristalería caliente.","Seguridad en barra","pá-so de-trás"},
-      {"Emergencias","¿Tiene alguna alergia o intolerancia?","Protocolo de salud","a-lér-jia"}
-    },
-    { // 1 IT
-      {"Saludos","Buongiorno! Come sta oggi?","¡Buenos días! ¿Cómo está hoy?","buon-yór-no, kó-me stá"},
-      {"Saludos","Buonasera, si accomodi pure!","Buenas noches, ¡póngase cómodo!","buo-na-sé-ra"},
-      {"Bar VIP","Desidera con ghiaccio o liscio?","¿Lo desea con hielo o solo?","kon guiá-cho o lí-sho"},
-      {"Bar VIP","Arriva subito, un attimo di pazienza!","¡Sale enseguida, un momento!","a-rí-va sú-bi-to"},
-      {"Crucero","Attenzione, passo dietro di te!","¡Atención, paso detrás de ti!","a-ten-tsió-ne"},
-      {"Emergencias","Ha qualche allergia alimentare?","¿Tiene alguna alergia?","a kuál-ke a-ler-yía"}
-    },
-    { // 2 EN
-      {"Saludos","Good evening! Welcome to the lounge.","¡Buenas noches! Bienvenido al salón.","gud ív-ning, wél-kom"},
-      {"Saludos","How is your cruise going so far?","¿Cómo va su crucero hasta ahora?","hau iz yor kruz"},
-      {"Bar VIP","Would you like that neat or on the rocks?","¿Lo prefiere solo o con hielo?","nit or on de roks"},
-      {"Bar VIP","Coming right up, enjoy your evening!","¡Sale enseguida, disfrute su noche!","kó-ming rait ap"},
-      {"Crucero","Behind you! Hot glassware coming through.","¡Detrás! Paso con cristalería caliente.","bi-jáind yu"},
-      {"Emergencias","Do you have any allergies?","¿Tiene alguna alergia?","é-ni á-ler-yis"}
-    },
-    { // 3 FR
-      {"Saludos","Bonjour Madame, bienvenue !","Buenos días señora, ¡bienvenida!","bon-yúr ma-dám"},
-      {"Saludos","Bonsoir Monsieur, comment allez-vous ?","Buenas noches señor, ¿cómo está?","bon-suár me-sié"},
-      {"Bar VIP","Avec glaçons ou sans glaçons ?","¿Con hielo o sin hielo?","a-vék gla-són"},
-      {"Bar VIP","Voici votre cocktail, bonne dégustation !","Aquí tiene su cóctel, ¡disfrute!","vua-sí vó-tre kok-tél"},
-      {"Crucero","Attention, je passe derrière vous !","¡Atención, paso detrás de usted!","a-tan-sión"},
-      {"Emergencias","Avez-vous des allergies ?","¿Tiene alguna alergia?","a-vé-vu de za-ler-yí"}
-    },
-    { // 4 PT
-      {"Saludos","Bom dia! Tudo bem com você?","¡Buenos días! ¿Todo bien contigo?","bom yí-a, tú-du beim"},
-      {"Saludos","Boa noite, seja muito bem-vindo!","Buenas noches, ¡muy bienvenido!","bó-a nói-chi"},
-      {"Bar VIP","Prefere com gelo ou sem gelo?","¿Prefiere con hielo o sin hielo?","kom yé-lu u seim yé-lu"},
-      {"Bar VIP","Aqui está sua bebida, aproveite!","Aquí está su bebida, ¡disfrute!","a-kí is-tá sú-a"},
-      {"Crucero","Com licença, passando atrás de você!","¡Con permiso, pasando detrás!","kom li-sén-sa"},
-      {"Emergencias","Você tem alguma alergia?","¿Tiene alguna alergia?","tem al-gú-ma a-ler-yía"}
-    },
-    { // 5 DE
-      {"Saludos","Guten Tag! Herzlich willkommen.","¡Buenos días! Bienvenido.","gú-ten tak, jérts-lij"},
-      {"Saludos","Guten Abend! Wie geht es Ihnen?","¡Buenas noches! ¿Cómo está?","gú-ten á-bent"},
-      {"Bar VIP","Mit Eis oder ohne Eis?","¿Con hielo o sin hielo?","mit ais ó-der ó-ne ais"},
-      {"Bar VIP","Kommt sofort, zum Wohl!","¡Sale enseguida, salud!","komt zo-fórt, tsum vol"},
-      {"Crucero","Vorsicht, ich komme von hinten!","¡Cuidado, paso por detrás!","fór-zijt, ij kó-me"},
-      {"Emergencias","Haben Sie irgendwelche Allergien?","¿Tiene alguna alergia?","já-ben zi a-ler-guí-en"}
-    },
-    { // 6 ID
-      {"Saludos","Selamat pagi / siang / malam!","¡Buenos días / tardes / noches!","se-lá-mat pá-gui / má-lam"},
-      {"Saludos","Apa kabar, bro? Baik-baik saja?","¿Cómo estás, hermano? ¿Todo bien?","á-pa ká-bar"},
-      {"Bar VIP","Mau pakai es batu atau tidak?","¿Quiere con hielo o sin hielo?","máu pá-kai es bá-tu"},
-      {"Crucero","Hati-hati, saya di belakang kamu!","¡Cuidado, estoy detrás de ti!","já-ti já-ti"},
-      {"Diario","Terima kasih banyak, teman!","¡Muchas gracias, amigo!","te-rí-ma ká-sij bá-ñak"},
-      {"Emergencias","Ada masalah? Saya bisa bantu.","¿Hay algún problema? Puedo ayudar.","á-da ma-sá-laj"}
-    },
-    { // 7 TL
-      {"Saludos","Magandang umaga / gabi po!","¡Buenos días / buenas noches!","ma-gan-dáng u-má-ga po"},
-      {"Saludos","Kumusta ka, kuya / ate?","¿Cómo estás, hermano / hermana?","ku-mus-tá ka, kú-ya"},
-      {"Bar VIP","Gusto mo ba ng yelo o wala?","¿Quiere con hielo o sin hielo?","gús-to mo ba ng yé-lo"},
-      {"Crucero","Tabi po, dadaan ako sa likod!","¡Permiso, paso por detrás!","ta-bí po, da-da-án"},
-      {"Diario","Maraming salamat po!","¡Muchas gracias!","ma-rá-ming sa-lá-mat po"},
-      {"Emergencias","Ayos ka lang ba? Kailangan ng tulong?","¿Estás bien? ¿Necesitas ayuda?","á-yos ka lang ba"}
-    }
-  };
+const SCH=[
+  ['alpha','🔤','Abecedario','Letras y sonidos'],['syl','🧩','Sílabas','Bloques clave'],
+  ['vow','🗣️','Vocales','Sonidos puros'],['col','🎨','Colores','Paleta visual'],
+  ['ani','🐾','Animales','Fauna básica'],['num','🔢','Contar 1-100','Números y decenas'],
+  ['rw','✍️','Leer y escribir','Lectura guiada'],['pro','👤','Pronombres','Yo, tú, él...'],
+  ['sen','💬','Oraciones simples','Frases base'],['math','➗','Matemáticas','Sumas y cuentas'],
+  ['gram','⏳','Pas-Pres-Fut','3 tiempos verbales'],['story','📖','Cuentos cortos','Lectura + voz'],
+  ['sci','🌊','Ciencias','Mar, sol y clima'],['cult','🏛️','Cultura','Tradiciones reales'],
+  ['adv','🚀','Avanzado','Fluidez natural'],['exam','🏆','Examen final','Quiz evaluado']
+];
 
-  private static final String[][][] GRAMMAR_PACK = {
-    { // ES
-      {"Regla Shake vs Stir","Cócteles con cítricos, crema o huevo = SHAKE. Solo licores = STIR.","Negroni va removido; Margarita va agitada."},
-      {"Protocolo LAST","Listen, Apologize, Solve, Thank para manejar quejas.","Lamento la demora, lo preparo ahora mismo."},
-      {"Upselling VIP","Ofrece siempre 2 opciones concretas de marca o estilo.","¿Prefiere Grey Goose o Belvedere para su Martini?"},
-      {"Mise en Place","Revisa hielo, garnish y cristalería antes de abrir turno.","Todo listo antes de las 17:00."}
-    },
-    { // IT
-      {"Pronunciación Clave","C+e/i=CH; G+e/i=Y; GN=Ñ; GLI=LLI; SC+e/i=SH.","Ghiaccio se lee guiá-cho."},
-      {"Cortesía con Lei","Usa Lei (usted) y Vorrei (quisiera) con huéspedes.","Cosa desidera bere questa sera?"},
-      {"Passato Prossimo","Avere/essere + participio (-ato, -uto, -ito).","Ho preparato un cocktail."},
-      {"Cultura Aperitivo","Spritz y Negroni se sirven entre las 18:00 y 20:00.","Un Aperol Spritz con ghiaccio!"}
-    },
-    { // EN
-      {"Cortesía 5 Estrellas","Usa 'May I take your order?' o 'Would you care for...?'","Would you care for another round?"},
-      {"Neat / Up / Rocks","Neat=solo; Up=enfriado sin hielo; Rocks=con hielo.","Martini straight up with olives, please."},
-      {"Presente Continuo","am/is/are + verbo-ing para acciones en turno.","I am getting fresh ice right now."},
-      {"Pronunciación TH","Lengua suave entre dientes en thank, this, that.","Thank you very much!"}
-    },
-    { // FR
-      {"Vocales Combinadas","OU=u; OI=ua; EAU/AU=o; AI=e.","Bonsoir se pronuncia bon-suár."},
-      {"Consonantes Mudas","S, T, D, X y Z finales casi nunca suenan.","Trois se lee truá."},
-      {"Regla de Bonjour","Di siempre Bonjour/Bonsoir antes de preguntar.","Bonsoir ! Que désirez-vous ?"},
-      {"Trato Formal (Vous)","Usa Vous y Je voudrais con clientes.","Je voudrais un verre de vin rouge."}
-    },
-    { // PT
-      {"Sonidos de Brasil","D+i=YI (dia); T+i=CHI (noite); R inicial=J suave.","Obrigado (hombre) / Obrigada (mujer)."},
-      {"Vocales Nasales","Terminación -ão suena como 'aum' nasal.","Caipirinha de limão!"},
-      {"Pois não","Significa '¿En qué puedo ayudarle?' o 'Con gusto'.","Pois não, o que deseja?"},
-      {"Futuro Rápido","En Brasil se usa 'vou + verbo' casi siempre.","Eu vou preparar agora mesmo."}
-    },
-    { // DE
-      {"Pronunciación","EI=ai; IE=i larga; W=v; V=f; SCH=sh; Z=ts.","Bier = bía; Eis = ais."},
-      {"Posición del Verbo","El verbo conjugado SIEMPRE va en posición 2.","Heute arbeite ich an der Bar."},
-      {"Trato Formal (Sie)","Usa Sie con mayúscula para huéspedes.","Was möchten Sie trinken?"},
-      {"Mayúsculas","Todos los sustantivos inician con mayúscula.","Das Eis, das Glas, der Cocktail."}
-    },
-    { // ID
-      {"Cero Conjugaciones","El verbo no cambia: sudah (pasado), sedang (ahora), akan (futuro).","Saya sudah makan."},
-      {"Pronunciación Fácil","C siempre es CH; G siempre suave (pagi = pá-gui).","Terima kasih banyak!"},
-      {"Plurales Duplicados","Repite la palabra para plural: teman-teman (amigos).","Hati-hati = ten cuidado."},
-      {"Respeto a Bordo","Llama Mas (chico) o Mbak (chica) a compañeros.","Terima kasih banyak, Mas!"}
-    },
-    { // TL
-      {"El Poder de Po","Agrega 'po' al final para respeto: Salamat po, Opo.","Magandang gabi po!"},
-      {"Palabras del Español","Mesa, baso, yelo, trabaho, kumusta, kutsara.","Sige = ¡Sigue / Dale!"},
-      {"Kuya y Ate","Llama Kuya a compañero mayor y Ate a compañera.","Salamat po, Kuya!"},
-      {"Taglish Natural","Mezclar Tagalo con inglés es normal a bordo.","Busy tayo tonight, kaya natin to!"}
-    }
-  };
+const VCAT=[
+  ['verbs','⚡','Verbos más usados',[['Beber','Uminom','Minum','Bere','Drink','Trinken','Boire','Beber','Beber'],['Comer','Kumain','Makan','Mangiare','Eat','Essen','Manger','Comer','Comer'],['Trabajar','Magtrabaho','Kerja','Lavorare','Work','Arbeiten','Travailler','Trabalhar','Trabajar'],['Ayudar','Tumulong','Bantu','Aiutare','Help','Helfen','Aider','Ajudar','Ayudar']]],
+  ['food','🍽️','Comida',[['Arroz','Kanin','Nasi','Riso','Rice','Reis','Riz','Arroz','Arroz'],['Pollo','Manok','Ayam','Pollo','Chicken','Hähnchen','Poulet','Frango','Pollo'],['Pescado','Isda','Ikan','Pesce','Fish','Fisch','Poisson','Peixe','Pescado']]],
+  ['fruits','🥭','Frutas',[['Mango','Mangga','Mangga','Mango','Mango','Mango','Mangue','Manga','Mango'],['Lima','Kalamansi','Jeruk nipis','Lime','Lime','Limette','Citron vert','Limão','Lima'],['Piña','Pinya','Nanas','Ananas','Pineapple','Ananas','Ananas','Abacaxi','Piña']]],
+  ['family','👨‍👩‍👧','Familia',[['Madre','Nanay','Ibu','Madre','Mother','Mutter','Mère','Mãe','Madre'],['Padre','Tatay','Ayah','Padre','Father','Vater','Père','Pai','Padre'],['Hermano','Kuya','Kakak','Fratello','Brother','Bruder','Frère','Irmão','Hermano']]],
+  ['body','🧍','Cuerpo',[['Cabeza','Ulo','Kepala','Testa','Head','Kopf','Tête','Cabeça','Cabeza'],['Mano','Kamay','Tangan','Mano','Hand','Hand','Main','Mão','Mano'],['Ojos','Mata','Mata','Occhi','Eyes','Augen','Yeux','Olhos','Ojos']]],
+  ['time','🕒','Tiempo / Hora',[['Ahora','Ngayon','Sekarang','Adesso','Now','Jetzt','Maintenant','Agora','Ahora'],['Hoy','Ngayong araw','Hari ini','Oggi','Today','Heute','Aujourd’hui','Hoje','Hoy'],['Noche','Gabi','Malam','Notte','Night','Nacht','Nuit','Noite','Noche']]],
+  ['weather','⛅','Clima',[['Soleado','Maaraw','Cerah','Soleggiato','Sunny','Sonnig','Ensoleillé','Ensolarado','Soleado'],['Lluvia','Ulan','Hujan','Pioggia','Rain','Regen','Pluie','Chuva','Lluvia'],['Calor','Mainit','Panas','Caldo','Hot','Heiß','Chaud','Quente','Calor']]],
+  ['money','💵','Dinero',[['Cuenta','Bill','Tagihan','Conto','Check','Rechnung','Addition','Conta','Cuenta'],['Precio','Presyo','Harga','Prezzo','Price','Preis','Prix','Preço','Precio'],['Propina','Tip','Tip','Mancia','Tip','Trinkgeld','Pourboire','Gorjeta','Propina']]],
+  ['transport','🚢','Transporte',[['Crucero','Barko','Kapal pesiar','Nave','Cruise ship','Schiff','Paquebot','Navio','Crucero'],['Puerto','Pantalan','Pelabuhan','Porto','Port','Hafen','Port','Porto','Puerto'],['Taxi','Taksi','Taksi','Taxi','Taxi','Taxi','Taxi','Táxi','Taxi']]],
+  ['emergency','🚨','Emergencia',[['¡Ayuda!','Tulong!','Tolong!','Aiuto!','Help!','Hilfe!','Au secours !','Socorro!','¡Ayuda!'],['Alergia','Allergy','Alergi','Allergia','Allergy','Allergie','Allergie','Alergia','Alergia'],['Médico','Doktor','Dokter','Dottore','Doctor','Arzt','Médecin','Médico','Médico']]],
+  ['emotions','💫','Emociones',[['Feliz','Masaya','Senang','Felice','Happy','Glücklich','Heureux','Feliz','Feliz'],['Cansado','Pagod','Capek','Stanco','Tired','Müde','Fatigué','Cansado','Cansado'],['Tranquilo','Kalmado','Santai','Tranquillo','Calm','Ruhig','Calme','Tranquilo','Tranquilo']]],
+  ['courtesy','🤝','Cortesía',[['Por favor','Pakiusap / Po','Tolong','Per favore','Please','Bitte','S’il vous plaît','Por favor','Por favor'],['Muchas gracias','Maraming salamat po','Terima kasih banyak','Grazie mille','Thank you so much','Vielen Dank','Merci beaucoup','Muito obrigado','Muchas gracias'],['Disculpe','Paumanhin po','Permisi','Mi scusi','Excuse me','Entschuldigung','Excusez-moi','Com licença','Disculpe']]]
+];
 
-  private static final String[][][] DIALOGUE_PACK = {
-    { // ES
-      {"Atención VIP en Barra",
-        "Tú: Buenas noches, bienvenido. ¿Qué le apetece disfrutar?|Saludo cálido",
-        "Cliente: Algo seco y refrescante con ginebra.|Preferencia clara",
-        "Tú: Le recomiendo nuestro Gin Tonic o un Negroni clásico.|Dos opciones"},
-      {"Coordinación de Turno",
-        "Barboy: ¿Cómo estamos de hielo y vasos?|Chequeo rápido",
-        "Bartender: Dos cubetas de hielo y 20 limas cortadas.|Pedido exacto"}
-    },
-    { // IT
-      {"Al Bar del Crucero",
-        "Tú: Buonasera! Cosa gradisce da bere stasera?|¿Qué le apetece beber?",
-        "Ospite: Vorrei un Negroni, ma non troppo forte.|Quisiera un Negroni suave",
-        "Tú: Perfetto, le preparo un Negroni Sbagliato!|¡Le preparo un Sbagliato!"},
-      {"Con un Compañero",
-        "Tú: Ciao! Tutto bene con il turno oggi?|¿Todo bien en el turno?",
-        "Collega: Sì, ma abbiamo finito i bicchieri puliti.|Se acabaron los vasos"}
-    },
-    { // EN
-      {"5-Star Cruise Bar",
-        "Tú: Good evening! May I start you off with a cocktail?|¿Puedo ofrecerle un cóctel?",
-        "Guest: Something refreshing with gin.|Algo refrescante con gin",
-        "Tú: Our cucumber Gin Tonic or French 75 are favorites.|Dos recomendaciones"},
-      {"Bar Boy Teamwork",
-        "Bartender: We are running low on crushed ice and mint.|Falta hielo picado y menta",
-        "Tú: Copy that! Grabbing both right now.|¡Copiado! Los traigo ya"}
-    },
-    { // FR
-      {"Service au Bar",
-        "Tú: Bonsoir Madame ! Que désirez-vous boire ?|¿Qué desea beber?",
-        "Cliente: Un Espresso Martini, s’il vous plaît.|Un Espresso Martini",
-        "Tú: Très bien, je vous le prépare tout de suite.|Se lo preparo enseguida"},
-      {"Avec un Collègue",
-        "Tú: Salut ! Tu as besoin de glace ?|¿Necesitas hielo?",
-        "Collègue: Oui merci, et des citrons verts !|¡Sí gracias, y limas!"}
-    },
-    { // PT
-      {"Atendimento no Bar",
-        "Tú: Boa noite! O que gostaria de beber?|¿Qué le gustaría beber?",
-        "Cliente: Uma Caipirinha de limão bem gelada.|Una Caipirinha bien fría",
-        "Tú: Com cachaça ou vodka?|¿Con cachaza o vodka?"},
-      {"No Turno do Bar",
-        "Tú: Precisa de ajuda com o gelo?|¿Necesitas ayuda con el hielo?",
-        "Colega: Sim, valeu! Traz mais limões.|¡Sí gracias, trae más limas!"}
-    },
-    { // DE
-      {"An der Bar",
-        "Tú: Guten Abend! Was möchten Sie trinken?|¿Qué le gustaría beber?",
-        "Gast: Ein kaltes Bier und einen Gin Tonic, bitte.|Cerveza fría y Gin Tonic",
-        "Tú: Sehr gerne! Mit Zitrone oder Gurke?|¿Con limón o pepino?"},
-      {"Im Team",
-        "Tú: Brauchst du mehr Eis oder Gläser?|¿Necesitas más hielo o vasos?",
-        "Kollege: Ja bitte, zwei Eimer Eis!|¡Sí, dos cubetas de hielo!"}
-    },
-    { // ID
-      {"Con Compañeros en Barra",
-        "Tú: Halo Mas! Apa kabar? Sibuk hari ini?|¡Hola bro! ¿Ocupado hoy?",
-        "Teman: Lumayan sibuk, butuh es batu lagi.|Algo ocupado, falta hielo",
-        "Tú: Siap! Saya ambil dua ember es sekarang.|¡Listo! Traigo dos cubetas"},
-      {"En el Crew Mess",
-        "Tú: Sudah makan belum?|¿Ya comiste?",
-        "Teman: Belum, ayo makan bareng!|Todavía no, ¡vamos juntos!"}
-    },
-    { // TL
-      {"Sa Bar (Con Compañeros)",
-        "Tú: Kumusta kuya? Busy ba tayo ngayong gabi?|¿Ocupados esta noche?",
-        "Kasama: Medyo busy! Patulong sa yelo at baso.|Ayúdame con hielo y vasos",
-        "Tú: Sige, kukunin ko na ngayon!|¡Dale, los traigo ahora!"},
-      {"Después del Turno",
-        "Tú: Kain na tayo sa crew mess!|¡Vamos a comer!",
-        "Kasama: Tara! Gutom na gutom na ako.|¡Vamos! Tengo mucha hambre"}
-    }
-  };
+const REAL=[
+  ['greet','👋','Saludos','Buenos días, tardes y noches'],['intro','🪪','Presentarse','Nombre, país y puesto'],
+  ['ask','❓','Cómo hacer una pregunta','Qué, dónde, cuándo'],['faq','💡','Preguntas frecuentes','Dudas diarias VIP'],
+  ['bar','🍸','En el Bar','Cócteles, hielo y upselling'],['crew','🚢','Con compañeros (8 países)','Filipinos, Indonesios, Alemanes, Italianos, Ingleses, Franceses, Portugueses, Españoles'],
+  ['love','❤️','Frases de amor / Ligar','Cumplidos y romance'],['slang','🔥','Slang en todos los idiomas','Modismos reales de calle y barco']
+];
+""";
+  }
 
-  private static final String[][][] SLANG_PACK = {
-    { // ES
-      {"86 (Eighty-six)","Producto agotado","Ej: 86 menta fresca."},
-      {"In the weeds","Saturado de pedidos","Ej: Estoy in the weeds."},
-      {"Neat","Destilado solo sin hielo","Ej: Macallan 12 neat."},
-      {"On the rocks","Servido con hielo","Ej: Whisky on the rocks."}
-    },
-    { // IT
-      {"Figurati!","¡Faltaría más!","Respuesta elegante al gracias."},
-      {"Dai!","¡Vamos / en serio!","Muy usado entre compañeros."},
-      {"Magari!","¡Ojalá!","Cuando deseas algo mucho."},
-      {"Boh!","¡Ni idea!","Coloquial súper común."}
-    },
-    { // EN
-      {"My pleasure!","¡Es un placer!","Más elegante que you're welcome."},
-      {"Coming right up!","¡Sale enseguida!","Frase clásica de barra."},
-      {"On the house","Invitación de la casa","This round is on the house."},
-      {"Top-shelf","Destilados premium","Would you like top-shelf?"}
-    },
-    { // FR
-      {"Pas de souci !","¡Sin problema!","Muy amable y natural."},
-      {"C’est nickel !","¡Impecable!","Cuando algo queda perfecto."},
-      {"Ça marche !","¡Trato hecho!","Para confirmar rápido."},
-      {"Santé !","¡Salud!","Al brindar."}
-    },
-    { // PT
-      {"Beleza!","¡Genial / todo bien!","La más usada en Brasil."},
-      {"Valeu!","¡Gracias!","Entre compañeros de turno."},
-      {"Bora!","¡Vamos!","Abreviatura de embora."},
-      {"Show de bola!","¡Excelente!","Cuando algo sale muy bien."}
-    },
-    { // DE
-      {"Alles klar!","¡Todo claro!","Confirmación número 1."},
-      {"Prost! / Zum Wohl!","¡Salud!","Prost casual; Zum Wohl vino."},
-      {"Feierabend!","¡Fin del turno!","El mejor momento del día."},
-      {"Genau!","¡Exacto!","Para mostrar acuerdo."}
-    },
-    { // ID
-      {"Siap!","¡Listo / a la orden!","Respuesta top en el barco."},
-      {"Mantap!","¡Excelente / brutal!","Cuando algo sale genial."},
-      {"Santai aja!","¡Tranquilo!","Para bajar el estrés."},
-      {"Semangat!","¡Ánimo!","Para motivar compañeros."}
-    },
-    { // TL
-      {"Tara!","¡Vamos!","Para invitar a comer o salir."},
-      {"Kaya mo yan!","¡Tú puedes!","Motivación muy querida."},
-      {"Sige!","¡Dale / claro!","Del español 'sigue'."},
-      {"Ingat!","¡Cuídate!","Despedida cálida."}
-    }
-  };
+  private static String htmlPart4AppLogic() {
+    return """
+const STYLES=[['flip','Flip'],['bento','Bento'],['cyber','Cyber'],['edit','Edit']];
+const S={l:0,tab:0,st:0,xp:BR?BR.getXp():240,dq:'',photos:[],folders:[],spk:[]};
 
-  private static final String[][] VERBS_IT_DAILY = {
-    {"Essere","Ser / estar","sono, sei, è, siamo, siete, sono","sono stato/a","ero, eri, era","sarò, sarai"},
-    {"Avere","Tener","ho, hai, ha, abbiamo, avete, hanno","ho avuto","avevo, avevi","avrò, avrai"},
-    {"Volere","Querer","voglio, vuoi, vuole, vogliamo","ho voluto","volevo","vorrò (vorrei)"},
-    {"Bere","Beber","bevo, bevi, beve, beviamo","ho bevuto","bevevo","berrò, berrai"},
-    {"Preparare","Preparar","preparo, prepari, prepara","ho preparato","preparavo","preparerò"},
-    {"Portare","Traer / llevar","porto, porti, porta","ho portato","portavo","porterò"}
-  };
-  private static final String[][] VERBS_IT_GENERAL = {
-    {"Andare","Ir","vado, vai, va, andiamo, vanno","sono andato/a","andavo","andrò, andrai"},
-    {"Fare","Hacer","faccio, fai, fa, facciamo, fanno","ho fatto","facevo","farò, farai"},
-    {"Dire","Decir","dico, dici, dice, diciamo","ho detto","dicevo","dirò, dirai"},
-    {"Potere","Poder","posso, puoi, può, possiamo","ho potuto","potevo","potrò, potrai"},
-    {"Sapere","Saber","so, sai, sa, sappiamo","ho saputo","sapevo","saprò, saprai"},
-    {"Venire","Venir","vengo, vieni, viene, veniamo","sono venuto/a","venivo","verrò, verrai"}
-  };
-  private static final String[][] VERBS_EN_DAILY = {
-    {"To be","Ser / estar","I am, you are, he/she is, they are","was / were","been","will be"},
-    {"To pour","Servir / verter","I pour, he/she pours","poured","poured","will pour"},
-    {"To shake","Agitar","I shake, he/she shakes","shook","shaken","will shake"},
-    {"To garnish","Decorar","I garnish, he/she garnishes","garnished","garnished","will garnish"},
-    {"To restock","Reponer stock","I restock, he/she restocks","restocked","restocked","will restock"},
-    {"To bring","Traer","I bring, he/she brings","brought","brought","will bring"}
-  };
-  private static final String[][] VERBS_EN_GENERAL = {
-    {"To have","Tener","I have, he/she has","had","had","will have"},
-    {"To go","Ir","I go, he/she goes","went","gone","will go"},
-    {"To make","Hacer","I make, he/she makes","made","made","will make"},
-    {"To take","Tomar","I take, he/she takes","took","taken","will take"},
-    {"To recommend","Recomendar","I recommend, he/she recommends","recommended","recommended","will recommend"}
-  };
-  private static final String[][] VERBS_FR_DAILY = {
-    {"Être","Ser / estar","je suis, tu es, il est, nous sommes","j'ai été","j'étais","je serai"},
-    {"Avoir","Tener","j'ai, tu as, il a, nous avons","j'ai eu","j'avais","j'aurai"},
-    {"Vouloir","Querer","je veux, tu veux, vous voulez","j'ai voulu","je voulais","je voudrai"},
-    {"Boire","Beber","je bois, tu bois, nous buvons","j'ai bu","je buvais","je boirai"},
-    {"Servir","Servir","je sers, tu sers, nous servons","j'ai servi","je servais","je servirai"}
-  };
-  private static final String[][] VERBS_FR_GENERAL = {
-    {"Aller","Ir","je vais, tu vas, il va, nous allons","je suis allé(e)","j'allais","j'irai"},
-    {"Faire","Hacer","je fais, tu fais, il fait","j'ai fait","je faisais","je ferai"},
-    {"Prendre","Tomar","je prends, tu prends, il prend","j'ai pris","je prenais","je prendrai"}
-  };
-  private static final String[][] VERBS_PT_DAILY = {
-    {"Ser","Ser","eu sou, você é, nós somos","eu fui","eu era","eu serei"},
-    {"Ter","Tener","eu tenho, você tem, nós temos","eu tive","eu tinha","eu terei"},
-    {"Querer","Querer","eu quero, você quer","eu quis","eu queria","eu quererei"},
-    {"Beber","Beber","eu bebo, você bebe","eu bebi","eu bebia","eu beberei"},
-    {"Preparar","Preparar","eu preparo, você prepara","eu preparei","eu preparava","eu prepararei"}
-  };
-  private static final String[][] VERBS_PT_GENERAL = {
-    {"Ir","Ir","eu vou, você vai, nós vamos","eu fui","eu ia","eu irei"},
-    {"Fazer","Hacer","eu faço, você faz","eu fiz","eu fazia","eu farei"},
-    {"Trazer","Traer","eu trago, você traz","eu trouxe","eu trazia","eu trarei"}
-  };
-  private static final String[][] VERBS_DE_DAILY = {
-    {"Sein","Ser / estar","ich bin, du bist, er ist","ich war","bin gewesen","ich werde sein"},
-    {"Haben","Tener","ich habe, du hast, er hat","ich hatte","habe gehabt","ich werde haben"},
-    {"Trinken","Beber","ich trinke, du trinkst","ich trank","habe getrunken","werde trinken"},
-    {"Möchten","Querer (cortés)","ich möchte, Sie möchten","wollte","habe gewollt","werde möchten"},
-    {"Bringen","Traer","ich bringe, du bringst","ich brachte","habe gebracht","werde bringen"}
-  };
-  private static final String[][] VERBS_DE_GENERAL = {
-    {"Helfen","Ayudar","ich helfe, du hilfst","ich half","habe geholfen","werde helfen"},
-    {"Gehen","Ir","ich gehe, du gehst","ich ging","bin gegangen","werde gehen"},
-    {"Machen","Hacer","ich mache, du machst","ich machte","habe gemacht","werde machen"}
-  };
-  private static final String[][] VERBS_ID_DAILY = {
-    {"Minum","Beber","saya minum","sudah minum","sedang minum","akan minum"},
-    {"Bantu","Ayudar","saya bantu","sudah bantu","sedang bantu","akan bantu"},
-    {"Ambil","Traer / tomar","saya ambil","sudah ambil","sedang ambil","akan ambil"},
-    {"Kerja","Trabajar","saya kerja","sudah kerja","sedang kerja","akan kerja"},
-    {"Makan","Comer","saya makan","sudah makan","sedang makan","akan makan"}
-  };
-  private static final String[][] VERBS_ID_GENERAL = {
-    {"Pergi","Ir","saya pergi","sudah pergi","sedang pergi","akan pergi"},
-    {"Buat","Hacer","saya buat","sudah buat","sedang buat","akan buat"},
-    {"Tahu","Saber","saya tahu","sudah tahu","sedang tahu","akan tahu"}
-  };
-  private static final String[][] VERBS_TL_DAILY = {
-    {"Inom","Beber","umiinom","uminom","umiinom ngayon","iinom"},
-    {"Tulong","Ayudar","tumutulong","tumulong","tumutulong","tutulong"},
-    {"Kuha","Traer / tomar","kumukuha","kumuha","kumukuha","kukuha"},
-    {"Trabaho","Trabajar","nagtatrabaho","nagtrabaho","nagtatrabaho","magtatrabaho"},
-    {"Kain","Comer","kumakain","kumain","kumakain","kakain"}
-  };
-  private static final String[][] VERBS_TL_GENERAL = {
-    {"Punta","Ir","pumupunta","pumunta","pumupunta","pupunta"},
-    {"Gawa","Hacer","gumagawa","gumawa","gumagawa","gagawa"},
-    {"Bili","Comprar","bumibili","bumili","bumibili","bibili"}
-  };
+function loadF(){
+  try{
+    const raw=BR?BR.loadJson('folders'):localStorage.getItem('p3d_folders');
+    if(raw){S.folders=JSON.parse(raw);return;}
+  }catch(e){}
+  S.folders=[{name:'Mi Carpeta VIP · Tagalo & Bar',lang:'🇵🇭 Tagalo',courses:[{
+    title:'Turno de Barra con Compañeros',summary:'Tarjetas 3D organizadas automáticamente.',
+    cards:[
+      {tag:'Barra',front:'Puwede bang patulong sa yelo?',back:'¿Me ayudas con el hielo?',note:'Pronunciación: pué-de bang pa-tú-long sa yé-lo',img:''},
+      {tag:'Cortesía',front:'Maraming salamat po, Kuya!',back:'¡Muchas gracias, hermano!',note:'Po + Kuya genera respeto inmediato.',img:''}
+    ]}]}];
+}
+function saveF(){
+  const str=JSON.stringify(S.folders);
+  try{if(BR)BR.saveJson('folders',str);else localStorage.setItem('p3d_folders',str);}catch(e){tst('Memoria llena');}
+}
+let tTmr;
+function tst(m){const el=document.getElementById('tst');el.textContent=m;el.classList.add('show');clearTimeout(tTmr);tTmr=setTimeout(()=>el.classList.remove('show'),2100);}
+function xp(n){S.xp+=n;if(BR)BR.addXp(n);document.getElementById('xpB').textContent='⚡ '+S.xp+' XP · Offline';}
+function goSofia(){if(BR)BR.closeToSofia();else tst('Modo Sofía Italiano');}
+function spkReg(txt,code){const i=S.spk.length;S.spk.push([txt,code||LANGS[S.l].id]);return i;}
+function spkAt(i){const it=S.spk[i];if(!it)return;if(BR)BR.speak(it[0],it[1]);tst('🔊 '+it[0].slice(0,28));}
+function esc(x){return String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function theme(){
+  const L=LANGS[S.l],r=document.documentElement.style;
+  r.setProperty('--acc',L.acc);r.setProperty('--acc2',L.acc2);r.setProperty('--glow',L.acc+'55');accHex=L.acc;
+  document.getElementById('lFl').textContent=L.flag;document.getElementById('lNm').textContent=L.short;
+  document.getElementById('cSt').textContent=STYLES[S.st][1];
+  document.getElementById('xpB').textContent='⚡ '+S.xp+' XP · Offline';
+}
+function nextCardStyle(){S.st=(S.st+1)%STYLES.length;theme();tst('Tarjetas: '+STYLES[S.st][1]);render();}
 
-  private static final String[][] FALSE_FRIENDS = {
-    {"Salire (IT)","Subir (NO salir)","Salir en italiano es 'uscire'."},
-    {"Burro (IT)","Mantequilla (NO burro)","Burro animal es 'asino'."},
-    {"Embarrassed (EN)","Avergonzado (NO embarazada)","Embarazada es 'pregnant'."},
-    {"Actually (EN)","En realidad (NO actualmente)","Actualmente es 'currently'."},
-    {"Demander (FR)","Pedir / preguntar (NO demandar)","Demandar legal es 'poursuivre'."},
-    {"Exquisito (PT)","Raro / extraño (NO delicioso)","Delicioso en portugués es 'delicioso'."}
-  };
+function mkCard(c,idx,code){
+  const st=STYLES[S.st][0],si=spkReg(c.front,code);
+  const img=c.img?'<img src="'+c.img+'" class="cimg">':'';
+  const tg=esc(c.tag||LANGS[S.l].short),fr=esc(c.front),bk=esc(c.back),nt=esc(c.note||'');
+  if(st==='flip'){
+    const ims=c.img?'<img src="'+c.img+'" class="cimg-s">':'';
+    return '<div class="flip-sc" onclick="this.firstElementChild.classList.toggle(\\'fl\\')"><div class="flip-cd">'
+      +'<div class="flip-fc flip-fr"><div class="chead"><span class="ctag">'+tg+'</span><span style="font-size:10px;color:#94a3b8">↻ Girar 3D</span></div>'
+      +ims+'<div class="cfr">'+fr+'</div><div class="chead"><button class="maud" onclick="event.stopPropagation();spkAt('+si+')">🔊 Oír</button><span style="font-size:11px;font-weight:800;color:var(--acc)">#'+(idx+1)+'</span></div></div>'
+      +'<div class="flip-fc flip-bk"><div class="chead"><span class="eye">SIGNIFICADO</span><span style="font-size:10px;color:#cbd5e1">↻ Volver</span></div>'
+      +'<div class="cbk" style="font-size:15.5px;color:#fff">'+bk+'</div><div class="cnt">'+(nt||'Toca Oír para pronunciar.')+'</div>'
+      +'<div style="display:flex;justify-content:flex-end"><button class="b3d pill" onclick="event.stopPropagation();spkAt('+si+')">▶ Voz</button></div></div></div></div>';
+  }
+  if(st==='bento'){
+    return '<div class="cbento">'+img+'<div class="chead"><span class="ctag">'+tg+'</span><button class="maud" onclick="spkAt('+si+')">🔊 Oír</button></div>'
+      +'<div class="cfr">'+fr+'</div><div class="bsub"><div class="cbk">'+bk+'</div>'+(nt?'<div class="cnt">'+nt+'</div>':'')+'</div></div>';
+  }
+  if(st==='cyber'){
+    return '<div class="ccyber">'+img+'<div class="chead"><span class="eye">◈ '+tg+'</span><button class="b3d pill" onclick="spkAt('+si+')">▶ AUDIO</button></div>'
+      +'<div class="cfr">'+fr+'</div><div class="cbk" style="color:#fde047">→ '+bk+'</div>'+(nt?'<div class="cnt">'+nt+'</div>':'')+'</div>';
+  }
+  return '<div class="cedit">'+img+'<div class="chead" style="align-items:flex-start"><div><div class="eye" style="color:#94a3b8">'+tg+'</div>'
+    +'<div class="cfr" style="font-size:15px">'+fr+'</div><div class="cbk">'+bk+'</div>'+(nt?'<div class="cnt">'+nt+'</div>':'')+'</div>'
+    +'<button class="maud" onclick="spkAt('+si+')">🔊</button></div></div>';
+}
 
-  private static final String[][] COCKTAILS_30 = {
-    {"Negroni","30ml Gin · 30ml Campari · 30ml Vermouth Rosso","Stir · Old Fashioned con hielo grande","Twist de naranja","Would you care for a classic Negroni?"},
-    {"Old Fashioned","60ml Bourbon · 10ml jarabe · 2 dashes Angostura","Stir · Old Fashioned","Piel de naranja y cereza","May I prepare our signature Old Fashioned?"},
-    {"Espresso Martini","45ml Vodka · 20ml Licor café · 30ml Espresso · 10ml jarabe","Hard Shake · Copa Martini","3 granos de café","Would you like an Espresso Martini tonight?"},
-    {"Margarita Clásica","50ml Tequila · 25ml Cointreau · 25ml lima","Shake · Copa escarchada","Rodaja de lima","Would you prefer your Margarita on the rocks?"},
-    {"Aperol Spritz","90ml Prosecco · 60ml Aperol · 30ml soda","Build · Copa vino con hielo","Media rodaja de naranja","An Aperol Spritz is perfect for sunset!"},
-    {"Mojito","50ml Ron blanco · 25ml lima · 15ml azúcar · menta · soda","Muddle suave · Highball","Rama de menta y lima","Would you like a fresh mint Mojito?"},
-    {"Whiskey Sour","50ml Bourbon · 25ml limón · 15ml jarabe","Dry Shake + Shake · Old Fashioned","Cereza y piel de limón","Classic Whiskey Sour, perfectly balanced!"},
-    {"Piña Colada","50ml Ron blanco · 90ml piña · 40ml crema coco","Blend · Copa Hurricane","Triángulo de piña y cereza","Would you care for a tropical Piña Colada?"},
-    {"Daiquiri","50ml Ron blanco · 25ml lima · 15ml jarabe","Shake · Copa Coupe","Rueda de lima","Crisp classic Daiquiri, served ice cold!"},
-    {"Moscow Mule","50ml Vodka · 15ml lima · 120ml Ginger Beer","Build · Taza de cobre","Gajo de lima y menta","Served ice-cold in a copper mug!"},
-    {"Cosmopolitan","40ml Vodka Citron · 15ml Cointreau · 15ml lima · 30ml arándano","Shake · Copa Martini","Twist de naranja","A crisp Cosmopolitan, chilled to perfection!"},
-    {"Gin Tonic VIP","50ml Gin Premium · 150ml Tónica fría","Build · Copa balón","Botánicos y cítricos","Hendrick's with cucumber or Tanqueray with lime?"},
-    {"Manhattan","50ml Rye Whiskey · 20ml Vermouth Rosso · 2 dashes Angostura","Stir · Copa Coupe","Cereza Marrasquino","Would you enjoy a classic Rye Manhattan?"},
-    {"Dry Martini","60ml Gin/Vodka · 10ml Dry Vermouth","Stir · Copa Martini fría","Aceitunas o twist de limón","Gin or Vodka, olives or a lemon twist?"},
-    {"Bloody Mary","45ml Vodka · 90ml jugo tomate · 15ml limón · Tabasco/Worcestershire","Roll · Highball","Apio y rodaja de limón","How spicy would you like your Bloody Mary?"},
-    {"Caipirinha","50ml Cachaça · media lima · 2 cdas azúcar","Muddle · Old Fashioned","Lima fresca","A refreshing Brazilian Caipirinha!"},
-    {"Mai Tai","40ml Ron blanco · 20ml Ron oscuro · 15ml Curaçao · 15ml Orgeat · 25ml lima","Shake · Old Fashioned","Menta y lima","Our island-style Mai Tai with dark rum float!"},
-    {"Long Island Iced Tea","15ml Vodka/Gin/Ron/Tequila/Triple Sec · 25ml limón · top Cola","Build · Highball","Gajo de limón","A classic Long Island, strong and refreshing!"},
-    {"Paloma","50ml Tequila · 15ml lima · top refresco toronja","Build · Highball con sal","Gajo de toronja","Would you like a crisp Tequila Paloma?"},
-    {"French 75","30ml Gin · 15ml limón · 10ml jarabe · top Champagne","Shake + Top · Copa flauta","Twist de limón","Elegant French 75 topped with Champagne!"},
-    {"Bellini","100ml Prosecco · 50ml puré durazno blanco","Build suave · Copa flauta","Sin garnish","A classic Venetian Peach Bellini!"},
-    {"Mimosa","75ml Champagne/Prosecco · 75ml jugo naranja fresco","Build · Copa flauta","Twist de naranja","Perfect Mimosa to start your morning!"},
-    {"Pisco Sour","60ml Pisco · 30ml lima · 20ml jarabe · clara · Angostura","Dry Shake + Shake · Coupe","3 gotas de Angostura","Silky Pisco Sour topped with Angostura!"},
-    {"Cuba Libre","50ml Ron dorado · 120ml Cola · 10ml lima","Build · Highball","Gajo de lima","Classic Cuba Libre with fresh lime!"},
-    {"Tequila Sunrise","45ml Tequila · 90ml jugo naranja · 15ml granadina","Build · Highball","Naranja y cereza","A vibrant Tequila Sunrise for the deck!"},
-    {"Dark 'n' Stormy","60ml Ron oscuro · 100ml Ginger Beer · 10ml lima","Build · Highball","Gajo de lima","Spicy and bold Dark 'n' Stormy!"},
-    {"Boulevardier","30ml Bourbon · 30ml Campari · 30ml Vermouth Rosso","Stir · Old Fashioned","Twist de naranja","Like a Negroni, but richer with Bourbon!"},
-    {"Amaretto Sour","45ml Amaretto · 25ml limón · 15ml Bourbon · clara","Dry Shake + Shake · Old Fashioned","Cereza y naranja","Rich and velvety Amaretto Sour!"},
-    {"Sex on the Beach","40ml Vodka · 20ml licor durazno · 40ml naranja · 40ml arándano","Build · Highball","Rodaja de naranja","Fruity and refreshing Sex on the Beach!"},
-    {"Hugo Spritz","90ml Prosecco · 30ml licor flor saúco · soda · menta","Build · Copa vino","Menta y rodaja de lima","Light and floral Hugo Spritz!"}
-  };
+function setTab(t){S.tab=t;render();}
+function render(){
+  S.spk=[]; theme();
+  for(let i=0;i<5;i++) document.getElementById('t'+i).className='ntab'+(i===S.tab?' on':'');
+  const m=document.getElementById('main'); m.scrollTop=0;
+  const L=LANGS[S.l];
+  if(S.tab===0){
+    m.innerHTML='<div class="g3d hero"><div class="eye">'+L.flag+' CURSO ESCOLAR · 16 MÓDULOS</div><h1 class="h1">'+L.name+' de Cero a Avanzado</h1>'
+      +'<p class="hp">Arrastra el fondo 3D. Incluye matemáticas en '+L.short+', ciencias, cultura de '+L.ct+' y examen final.</p>'
+      +'<div class="g2" style="margin-top:10px"><button onclick="openSch(\\'math\\')" class="b3d abtn">➗ Matemáticas '+L.short+'</button>'
+      +'<button onclick="setTab(3)" class="g3d abtn">🗂️ Crear Curso + Fotos</button></div></div>'
+      +'<div class="g2">'+SCH.map((x,i)=>{
+        const tt=x[0]==='math'?'Matemáticas en '+L.short:(x[0]==='cult'?'Cultura '+L.ct:x[2]);
+        return '<button onclick="openSch(\\''+x[0]+'\\')" class="g3d mcard"><div class="mtop"><span class="mic">'+x[1]+'</span><span class="mbdg">'+(i+1)+'/16</span></div><div><div class="mtit">'+tt+'</div><div class="msub">'+x[3]+'</div></div></button>';
+      }).join('')+'</div>';
+  } else if(S.tab===1){
+    m.innerHTML='<div class="g3d hero"><div class="eye">'+L.flag+' VOCABULARIO · 12 CARPETAS</div><h1 class="h1">Vocabulario en '+L.short+'</h1><p class="hp">Toca una carpeta para abrir tarjetas 3D con audio.</p></div>'
+      +'<div class="g2">'+VCAT.map(c=>'<button onclick="openVoc(\\''+c[0]+'\\')" class="g3d rcard" style="padding:10px"><div class="ric" style="width:36px;height:36px;font-size:18px">'+c[1]+'</div><div class="rbod"><div class="mtit" style="margin:0;font-size:12px">'+c[2]+'</div><div class="msub" style="color:var(--acc)">'+c[3].length+' tarjetas ›</div></div></button>').join('')+'</div>';
+  } else if(S.tab===2){
+    m.innerHTML='<div class="g3d hero"><div class="eye">🌎 VIDA REAL · 8 BLOQUES</div><h1 class="h1">Bar, Compañeros y Calle</h1><p class="hp">Saludos, bar, compañeros de 8 países, amor/ligar y slang en todos los idiomas.</p></div>'
+      +'<div class="stk">'+REAL.map(b=>'<button onclick="openReal(\\''+b[0]+'\\')" class="g3d rcard"><div class="ric">'+b[1]+'</div><div class="rbod"><div class="mtit" style="margin:0">'+b[2]+'</div><div class="msub">'+b[3]+'</div></div><span class="rarr">›</span></button>').join('')+'</div>';
+  } else if(S.tab===3){
+    m.innerHTML='<div class="g3d hero"><div class="eye">🗂️ CREADOR DE CURSOS CON FOTOS</div><h1 class="h1">Tus Carpetas Personalizadas</h1>'
+      +'<p class="hp">Sube fotos ilustradas y pega textos para organizarlos en un curso profesional con tarjetas 3D.</p>'
+      +'<button onclick="openCreator()" class="b3d abtn wf" style="margin-top:10px">＋ Crear Carpeta · Fotos y Textos</button></div>'
+      +'<div class="stk">'+S.folders.map((f,fi)=>'<div class="g3d hero" style="padding:12px"><div class="chead" style="margin-bottom:7px"><div><div class="eye">📁 '+esc(f.lang)+'</div><div class="mtit" style="margin-top:2px;font-size:14.5px">'+esc(f.name)+'</div></div><button onclick="delF('+fi+')" class="maud" style="color:#fda4af">Borrar</button></div><div class="stk">'
+      +f.courses.map((c,ci)=>'<button onclick="openCC('+fi+','+ci+')" class="rcard" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);padding:9px 11px"><div class="rbod"><div class="mtit" style="margin:0">✦ '+esc(c.title)+'</div><div class="msub">'+c.cards.length+' tarjetas</div></div><span class="b3d pill">Abrir</span></button>').join('')+'</div></div>').join('')+'</div>';
+  } else {
+    const si=spkReg(L.bar[0][0],L.id);
+    m.innerHTML='<div class="g3d hero"><div class="eye" style="color:#fde047">✨ FRASE DEL DÍA · '+L.flag+' '+L.short+'</div><div class="cfr">«'+esc(L.bar[0][0])+'»</div><div class="cbk">'+esc(L.bar[0][1])+'</div><button onclick="spkAt('+si+')" class="b3d abtn" style="margin-top:9px">🔊 Escuchar frase</button></div>'
+      +'<div class="g3d hero"><div class="eye">📖 DICCIONARIO ('+L.short+')</div><input class="finp" style="margin-top:7px" placeholder="Buscar palabra..." value="'+esc(S.dq)+'" oninput="S.dq=this.value;rDict()"><div id="dBox" class="stk" style="margin-top:8px"></div></div>'
+      +'<div class="g2"><button onclick="openQuiz()" class="g3d mcard"><span class="mic">🎮</span><div><div class="mtit">Juegos / Quiz 3D</div><div class="msub">Adivina y gana XP</div></div></button>'
+      +'<button onclick="openChal()" class="g3d mcard"><span class="mic">🔥</span><div><div class="mtit">Reto Diario</div><div class="msub">Misión +50 XP</div></div></button></div>';
+    rDict();
+  }
+}
+
+function openSch(id){
+  const L=LANGS[S.l]; let t='',cs=[];
+  if(id==='alpha'){t='Abecedario';cs=[{tag:'Letras',front:L.alpha,back:'Sonidos clave'}];}
+  else if(id==='syl'){t='Sílabas';cs=[{tag:'Sílabas',front:L.syl,back:'Bloques de lectura'}];}
+  else if(id==='vow'){t='Vocales';cs=[{tag:'Vocales',front:L.vow,back:'Pronunciación pura'}];}
+  else if(id==='col'){t='Colores';cs=L.col.map(x=>({tag:'Color',front:x[0],back:x[1]}));}
+  else if(id==='ani'){t='Animales';cs=L.ani.map(x=>({tag:'Animal',front:x[0],back:x[1]}));}
+  else if(id==='num'){t='Contar 1-100';cs=L.num.map(x=>({tag:'N° '+x[0],front:x[1],back:'Número '+x[0]}));}
+  else if(id==='rw'){t='Leer y escribir';cs=[{tag:'Lectura 1',front:L.greet,back:'Saludo'},{tag:'Lectura 2',front:L.wel,back:'Bienvenida'}];}
+  else if(id==='pro'){t='Pronombres';cs=L.pro.map(x=>({tag:'Pronombre',front:x[0],back:x[1]}));}
+  else if(id==='sen'){t='Oraciones';cs=L.bar.map(x=>({tag:'Oración',front:x[0],back:x[1]}));}
+  else if(id==='math'){t='Matemáticas en '+L.short;cs=L.math.map(x=>({tag:x[0],front:x[1],back:x[0]}));}
+  else if(id==='gram'){t='Pasado-Presente-Futuro';cs=L.gram.map(x=>({tag:x[0],front:x[1],back:'Tiempo '+x[0]}));}
+  else if(id==='story'){t='Cuento Corto';cs=[{tag:L.story[0],front:L.story[1],back:L.story[2]}];}
+  else if(id==='sci'){t='Ciencias';cs=L.sci.map(x=>({tag:'Ciencias',front:x[0],back:x[1]}));}
+  else if(id==='cult'){t='Cultura '+L.ct;cs=[{tag:L.cult[0],front:L.wel,back:L.cult[0],note:L.cult[1]}];}
+  else if(id==='adv'){t='Conversación Avanzada';cs=[...L.bar,...L.slang.slice(0,2)].map(x=>({tag:'Avanzado',front:x[0],back:x[1]}));}
+  else if(id==='exam'){openQuiz();return;}
+  xp(15);
+  openM('ESCOLAR · '+L.flag+' '+L.short,t,cs.map((c,i)=>mkCard(c,i)).join(''),
+    '<button onclick="nextCardStyle();openSch(\\''+id+'\\')" class="g3d abtn">✦ Tarjeta</button><button onclick="closeM()" class="b3d abtn">Listo</button>');
+}
+
+function openVoc(id){
+  const L=LANGS[S.l],cat=VCAT.find(x=>x[0]===id); if(!cat)return;
+  const col=S.l+1,cs=cat[3].map(r=>({tag:cat[2],front:r[col]||r[1],back:r[0]}));
+  xp(10);
+  openM('VOCABULARIO · '+L.flag+' '+L.short,cat[1]+' '+cat[2],cs.map((c,i)=>mkCard(c,i)).join(''),
+    '<button onclick="nextCardStyle();openVoc(\\''+id+'\\')" class="g3d abtn">✦ Tarjeta</button><button onclick="closeM()" class="b3d abtn">Cerrar</button>');
+}
+
+function openReal(id){
+  const L=LANGS[S.l]; let t='',h='';
+  if(id==='greet'){t='Saludos';h=[{tag:'Saludo',front:L.greet,back:'¡Hola!'},{tag:'Bienvenida',front:L.wel,back:'¡Bienvenido!'}].map((c,i)=>mkCard(c,i)).join('');}
+  else if(id==='intro'){t='Presentarse';h=mkCard({tag:'Presentación',front:L.greet+' — German (Bar)',back:'Presentación a bordo',note:L.cult[1]},0);}
+  else if(id==='ask'||id==='faq'||id==='bar'){t=id==='bar'?'En el Bar':'Preguntas Reales';h=L.bar.map((b,i)=>mkCard({tag:'Bar',front:b[0],back:b[1]},i)).join('');}
+  else if(id==='crew'){t='Compañeros (8 Países)';h=LANGS.map((lg,i)=>mkCard({tag:lg.flag+' '+lg.name,front:lg.greet+' · '+lg.slang[0][0],back:'Expresión: '+lg.slang[0][1],note:lg.cult[1]},i,lg.id)).join('');}
+  else if(id==='love'){t='Amor / Ligar';h=L.love.map((x,i)=>mkCard({tag:'❤️ Romance',front:x[0],back:x[1]},i)).join('');}
+  else if(id==='slang'){t='Slang Mundial';h=LANGS.map((lg,i)=>mkCard({tag:lg.flag+' '+lg.short,front:lg.slang.map(s=>s[0]).join(' · '),back:lg.slang.map(s=>s[0]+'='+s[1]).join(' | ')},i,lg.id)).join('');}
+  xp(15);
+  openM('VIDA REAL · '+L.flag+' '+L.short,t,h,
+    '<button onclick="nextCardStyle();openReal(\\''+id+'\\')" class="g3d abtn">✦ Tarjeta</button><button onclick="closeM()" class="b3d abtn">Cerrar</button>');
+}
+
+function delF(i){S.folders.splice(i,1);saveF();tst('Carpeta borrada');render();}
+function openCC(fi,ci){
+  const f=S.folders[fi],c=f&&f.courses[ci]; if(!c)return;
+  openM('📁 '+f.name,c.title,'<div class="bsub" style="margin:0;font-size:12px">'+esc(c.summary)+'</div>'+c.cards.map((k,i)=>mkCard(k,i)).join(''),
+    '<button onclick="nextCardStyle();openCC('+fi+','+ci+')" class="g3d abtn">✦ Tarjeta</button><button onclick="closeM()" class="b3d abtn">Cerrar</button>');
+}
+function openCreator(){
+  S.photos=[]; const L=LANGS[S.l];
+  const h='<div><label class="flbl">1. Nombre de tu carpeta</label><input id="iFn" class="finp" placeholder="Ej: Mi Curso Ilustrado"></div>'
+    +'<div><label class="flbl">2. Fotos ilustradas</label><label class="uzone"><span style="font-size:22px">🖼️</span><span style="font-size:12px;font-weight:800;margin-top:3px">Subir fotos ilustradas</span><input type="file" accept="image/*" multiple style="display:none" onchange="onPh(this)"></label><div id="pStr" class="pstrip"></div></div>'
+    +'<div><label class="flbl">3. Textos del curso (1 frase por línea)</label><textarea id="iTx" rows="4" class="farea" placeholder="Kumusta ka - ¿Cómo estás?&#10;Salamat po - Muchas gracias"></textarea></div>';
+  openM('CREADOR · '+L.flag+' '+L.short,'Nuevo Curso Personalizado',h,
+    '<button onclick="closeM()" class="g3d abtn">Cancelar</button><button onclick="buildC()" class="b3d abtn">✨ Organizar Curso</button>');
+}
+function onPh(inp){
+  Array.from(inp.files||[]).forEach(f=>{const r=new FileReader();r.onload=e=>{S.photos.push(e.target.result);const s=document.getElementById('pStr');if(s)s.innerHTML=S.photos.map(u=>'<img src="'+u+'" class="pthumb">').join('');};r.readAsDataURL(f);});
+}
+function buildC(){
+  const nm=(document.getElementById('iFn').value||'').trim()||'Mi Curso Personalizado';
+  const tx=(document.getElementById('iTx').value||'').trim(),ph=S.photos.slice();
+  if(!tx&&!ph.length){tst('Agrega texto o fotos');return;}
+  const L=LANGS[S.l],ls=tx.split(/\\r?\\n/).map(s=>s.trim()).filter(Boolean),cs=[];
+  ls.forEach((ln,i)=>{const p=ln.split(/[-–—:=|]/);cs.push({tag:'Módulo '+(Math.floor(i/2)+1),front:(p[0]||ln).trim(),back:p.length>1?p.slice(1).join(' ').trim():'Lección '+(i+1),note:'Organizado en tu carpeta.',img:ph[i]||''});});
+  for(let i=cs.length;i<ph.length;i++) cs.push({tag:'Ilustración '+(i+1),front:'Lámina #'+(i+1),back:nm,note:'Foto ilustrada.',img:ph[i]});
+  S.folders.unshift({name:nm,lang:L.flag+' '+L.short,courses:[{title:nm+' · Pro',summary:cs.length+' tarjetas y '+ph.length+' fotos.',cards:cs}]});
+  saveF(); xp(40); closeM(); tst('✨ Curso creado (+40 XP)'); render(); openCC(0,0);
+}
+
+function allD(){
+  const L=LANGS[S.l],col=S.l+1,o=[];
+  VCAT.forEach(c=>c[3].forEach(r=>o.push({f:r[col]||r[1],b:r[0],t:c[2]})));
+  L.col.forEach(x=>o.push({f:x[0],b:x[1],t:'Colores'}));
+  L.ani.forEach(x=>o.push({f:x[0],b:x[1],t:'Animales'}));
+  L.love.forEach(x=>o.push({f:x[0],b:x[1],t:'Amor'}));
+  L.slang.forEach(x=>o.push({f:x[0],b:x[1],t:'Slang'}));
+  return o;
+}
+function rDict(){
+  const bx=document.getElementById('dBox'); if(!bx)return;
+  const q=S.dq.trim().toLowerCase(),ls=allD().filter(x=>!q||x.f.toLowerCase().includes(q)||x.b.toLowerCase().includes(q)).slice(0,5);
+  bx.innerHTML=ls.length?ls.map(e=>{const si=spkReg(e.f);return '<button onclick="spkAt('+si+')" class="rcard" style="padding:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)"><div class="rbod"><div class="mtit" style="margin:0">'+esc(e.f)+'</div><div class="msub">'+esc(e.b)+' · '+esc(e.t)+'</div></div><span>🔊</span></button>';}).join(''):'<div class="msub">Sin resultados</div>';
+}
+let qz={ls:[],i:0,sc:0};
+function openQuiz(){qz={ls:allD().sort(()=>Math.random()-.5).slice(0,5),i:0,sc:0};rQuiz();}
+function rQuiz(){
+  const L=LANGS[S.l];
+  if(qz.i>=qz.ls.length){xp(35);openM('🏆 QUIZ COMPLETADO','Puntaje: '+qz.sc+'/5','<div style="text-align:center;padding:22px 0"><div style="font-size:42px">🎉</div><div style="font-size:20px;font-weight:900;color:var(--acc)">+35 XP</div></div>','<button onclick="openQuiz()" class="g3d abtn">Otra vez</button><button onclick="closeM()" class="b3d abtn">Cerrar</button>');return;}
+  const cur=qz.ls[qz.i],si=spkReg(cur.f);
+  const opts=[cur,...allD().filter(x=>x.b!==cur.b).sort(()=>Math.random()-.5).slice(0,2)].sort(()=>Math.random()-.5);
+  openM('🎮 QUIZ 3D · '+L.short,'Pregunta '+(qz.i+1)+'/5',
+    '<div class="ccyber" style="text-align:center;cursor:pointer" onclick="spkAt('+si+')"><div class="eye">Toca para oír</div><div class="cfr" style="font-size:20px">«'+esc(cur.f)+'»</div></div>'
+    +'<div class="stk">'+opts.map((o,oi)=>'<button onclick="ansQ('+(o.b===cur.b)+')" class="g3d abtn" style="text-align:left;padding:12px">'+esc(o.b)+'</button>').join('')+'</div>',
+    '<button onclick="closeM()" class="g3d abtn">Salir</button>');
+}
+function ansQ(ok){if(ok){qz.sc++;tst('✓ ¡Correcto!');}else tst('✕ Era: '+qz.ls[qz.i].b);qz.i++;rQuiz();}
+function openChal(){
+  const L=LANGS[S.l];
+  openM('🔥 RETO DIARIO','Misión · '+L.short,'<div class="stk"><div class="hp">Escucha y pronuncia estas 3 frases:</div>'
+    +[L.greet,L.bar[0][0],L.slang[0][0]].map(f=>{const si=spkReg(f);return '<button onclick="spkAt('+si+')" class="g3d rcard"><div class="rbod"><div class="mtit" style="margin:0">'+esc(f)+'</div></div><span>🔊</span></button>';}).join('')+'</div>',
+    '<button onclick="xp(50);closeM();tst(\\'🏆 +50 XP!\\')" class="b3d abtn">Completar (+50 XP)</button>');
+}
+function openLangs(){
+  openM('SELECCIONA TU IDIOMA','8 Idiomas + Tema 3D','<div class="g2">'+LANGS.map((lg,i)=>'<button onclick="S.l='+i+';closeM();render();tst(\\''+lg.flag+' '+lg.short+'\\')" class="g3d mcard" style="min-height:78px;'+(i===S.l?'border-color:var(--acc)':'')+'"><span style="font-size:21px">'+lg.flag+'</span><div><div class="mtit" style="margin-top:3px">'+lg.short+'</div><div class="msub">'+lg.greet+'</div></div></button>').join('')+'</div>',
+    '<button onclick="closeM()" class="g3d abtn">Cerrar</button>');
+}
+function openM(e,t,b,f){document.getElementById('mEye').textContent=e;document.getElementById('mTit').textContent=t;document.getElementById('mBod').innerHTML=b;document.getElementById('mFt').innerHTML=f||'';document.getElementById('mov').classList.add('open');}
+function closeM(){document.getElementById('mov').classList.remove('open');}
+
+loadF(); init3D(); render();
+</script>
+</body>
+</html>
+""";
+  }
 }
