@@ -2,9 +2,6 @@ package com.germansilva.italianomaestro;
 
 import android.app.AlertDialog;
 import android.app.Dialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -30,7 +27,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * PARLORA 3D Studio integrado directamente en el APK de Impara l'italiano.
+ * PARLORA 3D Studio + 8 Tutoras IA independientes + Gemma Local.
  * Mantiene 100% compatibilidad con ChatBubbles.java y el chat original de Sofía.
  */
 public final class ImparaSuperApp {
@@ -184,6 +181,39 @@ public final class ImparaSuperApp {
     open3DStudio(a);
   }
 
+  public static void open3DStudio(MainActivity a) {
+    try {
+      if (a == null || a.isFinishing()) return;
+      if (activeStudioDialog != null && activeStudioDialog.isShowing()) {
+        activeStudioDialog.dismiss();
+      }
+      Dialog d = new Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar);
+      final Dialog[] holder = new Dialog[] { d };
+
+      WebView wv = new WebView(a);
+      wv.setBackgroundColor(BG_DARK);
+      WebSettings ws = wv.getSettings();
+      ws.setJavaScriptEnabled(true);
+      ws.setDomStorageEnabled(true);
+      ws.setAllowFileAccess(true);
+      ws.setAllowContentAccess(true);
+      ws.setBuiltInZoomControls(false);
+      wv.addJavascriptInterface(new StudioBridge(a, holder), "AndroidStudio");
+      wv.loadDataWithBaseURL(
+        "https://parlora.local/", buildStudioHtml(), "text/html", "UTF-8", null);
+
+      d.setContentView(wv, new ViewGroup.LayoutParams(-1, -1));
+      d.setCancelable(true);
+      Window w = d.getWindow();
+      if (w != null) {
+        w.setLayout(-1, -1);
+        w.setBackgroundDrawable(new ColorDrawable(BG_DARK));
+      }
+      activeStudioDialog = d;
+      d.show();
+    } catch (Throwable ignored) {}
+  }
+
   // ===== PUENTE JAVASCRIPT <-> ANDROID NATIVO =====
   private static final class StudioBridge {
     private final MainActivity a;
@@ -236,59 +266,17 @@ public final class ImparaSuperApp {
         if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
       });
     }
-  }
 
-  // ===== VENTANA PANTALLA COMPLETA PARLORA 3D =====
-  public static void open3DStudio(MainActivity a) {
-    try {
-      if (activeStudioDialog != null && activeStudioDialog.isShowing()) {
-        return;
-      }
-
-      FrameLayout wrap = new FrameLayout(a);
-      wrap.setBackgroundColor(BG_DARK);
-      wrap.setFitsSystemWindows(true);
-      wrap.setOnApplyWindowInsetsListener((v, insets) -> {
-        try {
-          android.graphics.Insets sys = insets.getInsets(
-            android.view.WindowInsets.Type.systemBars()
-              | android.view.WindowInsets.Type.ime());
-          v.setPadding(sys.left, sys.top, sys.right, sys.bottom);
-        } catch (Throwable ignored) {}
-        return insets;
+    @JavascriptInterface
+    public void askGemma(String prompt) {
+      UI.post(() -> {
+        if (holder[0] != null && holder[0].isShowing()) holder[0].dismiss();
+        if (!TextUtils.isEmpty(prompt)) {
+          try {
+            a.ask(prompt);
+          } catch (Throwable ignored) {}
+        }
       });
-
-      final Dialog[] holder = new Dialog[1];
-      WebView wv = new WebView(a);
-      wv.setBackgroundColor(BG_DARK);
-      WebSettings ws = wv.getSettings();
-      ws.setJavaScriptEnabled(true);
-      ws.setDomStorageEnabled(true);
-      ws.setAllowFileAccess(true);
-      ws.setAllowContentAccess(true);
-      wv.addJavascriptInterface(new StudioBridge(a, holder), "AndroidStudio");
-      wv.loadDataWithBaseURL(
-        "https://parlora.local/", buildStudioHtml(), "text/html", "UTF-8", null);
-
-      wrap.addView(wv, new FrameLayout.LayoutParams(-1, -1));
-
-      Dialog d = new Dialog(a, android.R.style.Theme_Black_NoTitleBar);
-      d.setContentView(wrap);
-      Window w = d.getWindow();
-      if (w != null) {
-        w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.MATCH_PARENT);
-        w.setSoftInputMode(
-          android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        w.setBackgroundDrawable(new ColorDrawable(BG_DARK));
-        w.setStatusBarColor(BG_DARK);
-        w.setNavigationBarColor(BG_DARK);
-      }
-      holder[0] = d;
-      activeStudioDialog = d;
-      d.show();
-    } catch (Throwable t) {
-      a.toast("Error 3D: " + t.getMessage());
     }
   }
 
@@ -417,9 +405,9 @@ public final class ImparaSuperApp {
     return row;
   }
 
-  // ===== CONSTRUCCIÓN DEL HTML 3D OFFLINE (DIVIDIDO EN BLOQUES SEGUROS) =====
+  // ===== CONSTRUCCIÓN DEL HTML 3D OFFLINE =====
   private static String buildStudioHtml() {
-    StringBuilder sb = new StringBuilder(32000);
+    StringBuilder sb = new StringBuilder(34000);
     sb.append(htmlPart1Styles());
     sb.append(htmlPart2BodyAnd3D());
     sb.append(htmlPart3Data());
@@ -440,12 +428,12 @@ public final class ImparaSuperApp {
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 #bg3d{position:fixed;inset:0;width:100%;height:100%;z-index:0;touch-action:none}
 .shell{position:relative;z-index:10;width:100%;height:100%;display:flex;flex-direction:column}
-.hud{padding:10px 12px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--bd);background:rgba(6,10,24,.82);backdrop-filter:blur(12px)}
+.hud{padding:10px 12px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--bd);background:rgba(6,10,24,.84);backdrop-filter:blur(12px)}
 .orb{width:32px;height:32px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;flex-shrink:0}
 .btitle{font-size:11.5px;font-weight:900;letter-spacing:1.2px;text-transform:uppercase;line-height:1.1}
 .xp{font-size:9.8px;font-weight:700;color:var(--acc);margin-top:2px}
 .sp{flex:1}
-.g3d{background:linear-gradient(145deg,rgba(22,32,58,.84),rgba(9,14,28,.93));border:1px solid var(--bd);box-shadow:0 10px 24px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.12);color:var(--ink);transition:transform .16s ease}
+.g3d{background:linear-gradient(145deg,rgba(22,32,58,.86),rgba(9,14,28,.94));border:1px solid var(--bd);box-shadow:0 10px 24px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.12);color:var(--ink);transition:transform .16s ease}
 .g3d:active{transform:perspective(600px) rotateX(2deg) scale(.98)}
 .b3d{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#040711;font-weight:800;border:1px solid rgba(255,255,255,.35);box-shadow:0 6px 18px var(--glow);cursor:pointer}
 .b3d:active{transform:scale(.97)}
@@ -470,12 +458,14 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
 .rarr{color:var(--acc);font-size:18px;font-weight:800}
 .abtn{padding:10px 12px;border-radius:14px;font-size:12px;font-weight:800;text-align:center;cursor:pointer;border:none}
 .wf{width:100%}
-.dock{padding:7px 8px 10px;background:rgba(6,10,24,.94);border-top:1px solid var(--bd);display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
-.ntab{padding:7px 3px;border-radius:14px;border:1px solid transparent;background:rgba(255,255,255,.05);color:var(--muted);font-size:9.8px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
+.dock{padding:7px 6px 10px;background:rgba(6,10,24,.94);border-top:1px solid var(--bd);display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.ntab{padding:7px 2px;border-radius:14px;border:1px solid transparent;background:rgba(255,255,255,.05);color:var(--muted);font-size:9.2px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
 .ntab .ic{font-size:15px;line-height:1}
 .ntab.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#040711;font-weight:900}
-.flip-sc{perspective:1000px;width:100%;min-height:162px;cursor:pointer}
-.flip-cd{position:relative;width:100%;min-height:162px;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.23,1,.32,1)}
+.tbar{display:flex;gap:7px;align-items:center;margin-top:8px}
+.tmsg-u{align-self:flex-end;max-width:85%;padding:10px 13px;border-radius:18px 18px 4px 18px;background:linear-gradient(135deg,var(--acc),var(--acc2));color:#040711;font-size:13px;font-weight:800}
+.flip-sc{perspective:1000px;width:100%;min-height:160px;cursor:pointer}
+.flip-cd{position:relative;width:100%;min-height:160px;transform-style:preserve-3d;transition:transform .5s ease}
 .flip-cd.fl{transform:rotateY(180deg)}
 .flip-fc{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:20px;padding:14px;display:flex;flex-direction:column;justify-content:space-between}
 .flip-fr{background:linear-gradient(145deg,rgba(26,38,70,.95),rgba(11,16,33,.97));border:1px solid rgba(255,255,255,.16)}
@@ -526,14 +516,15 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
     <div class="sp"></div>
     <button onclick="openLangs()" class="g3d pill"><span id="lFl">🇵🇭</span><span id="lNm">Tagalo</span>▾</button>
     <button onclick="nextCardStyle()" class="g3d pill" style="color:var(--acc)">✦<span id="cSt">Flip</span></button>
-    <button onclick="goSofia()" class="g3d pill" title="Volver a Sofía Italiano">🇮🇹</button>
+    <button onclick="setTab(5)" class="b3d pill" title="Abrir Tutora IA / Gemma">🤖 IA</button>
   </header>
   <main id="main" class="main"></main>
   <nav class="dock">
     <button id="t0" onclick="setTab(0)" class="ntab"><span class="ic">🎓</span><span>Escolar</span></button>
     <button id="t1" onclick="setTab(1)" class="ntab"><span class="ic">📚</span><span>Vocab</span></button>
-    <button id="t2" onclick="setTab(2)" class="ntab"><span class="ic">🌎</span><span>Vida Real</span></button>
-    <button id="t3" onclick="setTab(3)" class="ntab"><span class="ic">🗂️</span><span>Mis Cursos</span></button>
+    <button id="t2" onclick="setTab(2)" class="ntab"><span class="ic">🌎</span><span>Vida</span></button>
+    <button id="t5" onclick="setTab(5)" class="ntab"><span class="ic">🤖</span><span>Tutora</span></button>
+    <button id="t3" onclick="setTab(3)" class="ntab"><span class="ic">🗂️</span><span>Cursos</span></button>
     <button id="t4" onclick="setTab(4)" class="ntab"><span class="ic">🎮</span><span>Otros</span></button>
   </nav>
 </div>
@@ -749,7 +740,8 @@ const REAL=[
   private static String htmlPart4AppLogic() {
     return """
 const STYLES=[['flip','Flip'],['bento','Bento'],['cyber','Cyber'],['edit','Edit']];
-const S={l:0,tab:0,st:0,xp:BR?BR.getXp():240,dq:'',photos:[],folders:[],spk:[]};
+const TUTORS={TL:'Maya',ID:'Sari',IT:'Sofía',EN:'Emma',DE:'Lena',FR:'Camille',PT:'Clara',ES:'Nova'};
+const S={l:0,tab:0,st:0,xp:BR?BR.getXp():240,dq:'',photos:[],folders:[],spk:[],chat:{}};
 
 function loadF(){
   try{
@@ -770,7 +762,7 @@ function saveF(){
 let tTmr;
 function tst(m){const el=document.getElementById('tst');el.textContent=m;el.classList.add('show');clearTimeout(tTmr);tTmr=setTimeout(()=>el.classList.remove('show'),2100);}
 function xp(n){S.xp+=n;if(BR)BR.addXp(n);document.getElementById('xpB').textContent='⚡ '+S.xp+' XP · Offline';}
-function goSofia(){if(BR)BR.closeToSofia();else tst('Modo Sofía Italiano');}
+function goSofia(){if(BR)BR.closeToSofia();else tst('Modo Sofía / Gemma Local');}
 function spkReg(txt,code){const i=S.spk.length;S.spk.push([txt,code||LANGS[S.l].id]);return i;}
 function spkAt(i){const it=S.spk[i];if(!it)return;if(BR)BR.speak(it[0],it[1]);tst('🔊 '+it[0].slice(0,28));}
 function esc(x){return String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -812,7 +804,7 @@ function mkCard(c,idx,code){
 function setTab(t){S.tab=t;render();}
 function render(){
   S.spk=[]; theme();
-  for(let i=0;i<5;i++) document.getElementById('t'+i).className='ntab'+(i===S.tab?' on':'');
+  for(let i=0;i<6;i++) document.getElementById('t'+i).className='ntab'+(i===S.tab?' on':'');
   const m=document.getElementById('main'); m.scrollTop=0;
   const L=LANGS[S.l];
   if(S.tab===0){
@@ -836,14 +828,79 @@ function render(){
       +'<button onclick="openCreator()" class="b3d abtn wf" style="margin-top:10px">＋ Crear Carpeta · Fotos y Textos</button></div>'
       +'<div class="stk">'+S.folders.map((f,fi)=>'<div class="g3d hero" style="padding:12px"><div class="chead" style="margin-bottom:7px"><div><div class="eye">📁 '+esc(f.lang)+'</div><div class="mtit" style="margin-top:2px;font-size:14.5px">'+esc(f.name)+'</div></div><button onclick="delF('+fi+')" class="maud" style="color:#fda4af">Borrar</button></div><div class="stk">'
       +f.courses.map((c,ci)=>'<button onclick="openCC('+fi+','+ci+')" class="rcard" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);padding:9px 11px"><div class="rbod"><div class="mtit" style="margin:0">✦ '+esc(c.title)+'</div><div class="msub">'+c.cards.length+' tarjetas</div></div><span class="b3d pill">Abrir</span></button>').join('')+'</div></div>').join('')+'</div>';
-  } else {
+  } else if(S.tab===4){
     const si=spkReg(L.bar[0][0],L.id);
     m.innerHTML='<div class="g3d hero"><div class="eye" style="color:#fde047">✨ FRASE DEL DÍA · '+L.flag+' '+L.short+'</div><div class="cfr">«'+esc(L.bar[0][0])+'»</div><div class="cbk">'+esc(L.bar[0][1])+'</div><button onclick="spkAt('+si+')" class="b3d abtn" style="margin-top:9px">🔊 Escuchar frase</button></div>'
       +'<div class="g3d hero"><div class="eye">📖 DICCIONARIO ('+L.short+')</div><input class="finp" style="margin-top:7px" placeholder="Buscar palabra..." value="'+esc(S.dq)+'" oninput="S.dq=this.value;rDict()"><div id="dBox" class="stk" style="margin-top:8px"></div></div>'
       +'<div class="g2"><button onclick="openQuiz()" class="g3d mcard"><span class="mic">🎮</span><div><div class="mtit">Juegos / Quiz 3D</div><div class="msub">Adivina y gana XP</div></div></button>'
       +'<button onclick="openChal()" class="g3d mcard"><span class="mic">🔥</span><div><div class="mtit">Reto Diario</div><div class="msub">Misión +50 XP</div></div></button></div>';
     rDict();
+  } else {
+    renderTutor(m);
   }
+}
+
+function renderTutor(m){
+  const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
+  if(!S.chat[L.id]){
+    S.chat[L.id]=[{u:false,card:{tag:'🤖 '+tn+' · '+L.short,front:L.greet+' '+L.wel,back:'Soy '+tn+', tu tutora de '+L.name+'.',note:'Pídeme frases de bar, amor, slang, matemáticas o envía cualquier duda directa a Gemma Local.'}}];
+  }
+  const hist=S.chat[L.id];
+  m.innerHTML='<div class="g3d hero"><div class="chead"><div><div class="eye">🤖 TUTORA IA · '+L.flag+' '+L.short+'</div><h1 class="h1" style="margin:3px 0 2px">'+tn+' + Gemma Local</h1></div>'
+    +'<button onclick="goSofia()" class="g3d pill" style="color:var(--acc)">🧠 Abrir Gemma</button></div>'
+    +'<p class="hp">Cada idioma tiene su tutora propia con tarjetas 3D nuevas y conexión directa a Gemma Local.</p>'
+    +'<div class="tbar" style="flex-wrap:wrap">'
+    +'<button onclick="quickTut(\\'bar\\')" class="g3d pill">🍸 Bar</button>'
+    +'<button onclick="quickTut(\\'love\\')" class="g3d pill">❤️ Amor</button>'
+    +'<button onclick="quickTut(\\'slang\\')" class="g3d pill">🔥 Slang</button>'
+    +'<button onclick="quickTut(\\'math\\')" class="g3d pill">➗ Mate</button>'
+    +'</div></div>'
+    +'<div class="stk">'+hist.map((it,idx)=>it.u?'<div class="tmsg-u">'+esc(it.txt)+'</div>':mkCard(it.card,idx,L.id)).join('')+'</div>'
+    +'<div class="g3d hero" style="padding:10px">'
+    +'<div class="tbar" style="margin-top:0"><input id="tutInp" class="finp" placeholder="Escribe a '+tn+' en '+L.short+' o español..." onkeydown="if(event.key===\\'Enter\\')sendTut(false)">'
+    +'<button onclick="sendTut(false)" class="b3d abtn" style="flex-shrink:0">➤</button></div>'
+    +'<div class="tbar"><button onclick="sendTut(true)" class="g3d abtn wf" style="color:var(--acc)">🧠 Enviar esta pregunta a Gemma Local</button></div></div>';
+}
+
+function quickTut(k){
+  const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
+  let fr=L.bar[0][0], bk=L.bar[0][1], nt='Frase clave en '+L.name;
+  if(k==='love'){fr=L.love[0][0];bk=L.love[0][1];nt='Frase romántica en '+L.name;}
+  else if(k==='slang'){fr=L.slang.map(x=>x[0]).join(' · ');bk=L.slang.map(x=>x[0]+'='+x[1]).join(' | ');nt='Slang real de '+L.ct;}
+  else if(k==='math'){fr=L.math[0][1];bk=L.math[0][0];nt='Matemáticas en '+L.short;}
+  S.chat[L.id].push({u:false,card:{tag:tn+' · '+k.toUpperCase(),front:fr,back:bk,note:nt}});
+  xp(5); render();
+}
+
+function sendTut(useGemma){
+  const inp=document.getElementById('tutInp');
+  const q=(inp?inp.value:'').trim();
+  if(!q){tst('Escribe una pregunta primero');return;}
+  const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
+  if(useGemma){
+    const p='[Tutora '+tn+' · Idioma '+L.name+'] Responde en '+L.name+' con traducción y pronunciación en español: '+q;
+    if(BR){BR.askGemma(p);return;}
+    tst('Abriendo Gemma...'); return;
+  }
+  S.chat[L.id].push({u:true,txt:q});
+  const ql=q.toLowerCase();
+  const hit=allD().find(x=>x.f.toLowerCase().includes(ql)||x.b.toLowerCase().includes(ql));
+  let card;
+  if(hit){
+    card={tag:tn+' · '+hit.t,front:hit.f,back:hit.b,note:'Encontrado en tu banco offline de '+L.name+'.'};
+  } else if(ql.includes('amor')||ql.includes('ligar')||ql.includes('bonit')){
+    card={tag:tn+' · Amor',front:L.love[0][0]+' · '+L.love[1][0],back:L.love[0][1]+' / '+L.love[1][1],note:'Frases románticas en '+L.short};
+  } else if(ql.includes('bar')||ql.includes('hielo')||ql.includes('bebida')||ql.includes('trago')){
+    card={tag:tn+' · Bar VIP',front:L.bar[0][0],back:L.bar[0][1],note:L.bar[1][0]+' ('+L.bar[1][1]+')'};
+  } else if(ql.includes('slang')||ql.includes('calle')||ql.includes('modismo')){
+    card={tag:tn+' · Slang',front:L.slang.map(x=>x[0]).join(' · '),back:L.slang.map(x=>x[0]+'='+x[1]).join(' | '),note:'Modismos reales de '+L.ct};
+  } else if(ql.includes('hola')||ql.includes('saludo')){
+    card={tag:tn+' · Saludo',front:L.greet+' '+L.wel,back:'¡Hola! ¿Cómo estás? ¡Bienvenido!',note:L.cult[1]};
+  } else {
+    card={tag:tn+' · '+L.short,front:L.bar[0][0],back:'Para respuesta abierta sobre "'+q+'", toca "Enviar a Gemma Local".',note:'Consejo rápido: '+L.greet+' ('+L.slang[0][0]+')'};
+  }
+  S.chat[L.id].push({u:false,card});
+  xp(10); render();
 }
 
 function openSch(id){
@@ -941,7 +998,7 @@ function rQuiz(){
   const opts=[cur,...allD().filter(x=>x.b!==cur.b).sort(()=>Math.random()-.5).slice(0,2)].sort(()=>Math.random()-.5);
   openM('🎮 QUIZ 3D · '+L.short,'Pregunta '+(qz.i+1)+'/5',
     '<div class="ccyber" style="text-align:center;cursor:pointer" onclick="spkAt('+si+')"><div class="eye">Toca para oír</div><div class="cfr" style="font-size:20px">«'+esc(cur.f)+'»</div></div>'
-    +'<div class="stk">'+opts.map((o,oi)=>'<button onclick="ansQ('+(o.b===cur.b)+')" class="g3d abtn" style="text-align:left;padding:12px">'+esc(o.b)+'</button>').join('')+'</div>',
+    +'<div class="stk">'+opts.map(o=>'<button onclick="ansQ('+(o.b===cur.b)+')" class="g3d abtn" style="text-align:left;padding:12px">'+esc(o.b)+'</button>').join('')+'</div>',
     '<button onclick="closeM()" class="g3d abtn">Salir</button>');
 }
 function ansQ(ok){if(ok){qz.sc++;tst('✓ ¡Correcto!');}else tst('✕ Era: '+qz.ls[qz.i].b);qz.i++;rQuiz();}
