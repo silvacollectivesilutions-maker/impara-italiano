@@ -240,25 +240,6 @@ public final class ImparaSuperApp {
     public void speakSlow(String text, String langCode) {
       UI.post(() -> speakRaw(a, text, localeForCode(langCode), 0.72f));
     }
-      activeStudioDialog = d;
-      d.show();
-    } catch (Throwable ignored) {}
-  }
-
-  // ===== PUENTE JAVASCRIPT <-> ANDROID NATIVO =====
-  private static final class StudioBridge {
-    private final MainActivity a;
-    private final Dialog[] holder;
-
-    StudioBridge(MainActivity a, Dialog[] holder) {
-      this.a = a;
-      this.holder = holder;
-    }
-
-    @JavascriptInterface
-    public void speak(String text, String langCode) {
-      UI.post(() -> speakRaw(a, text, localeForCode(langCode), 0.95f));
-    }
 
     @JavascriptInterface
     public void addXp(int n) {
