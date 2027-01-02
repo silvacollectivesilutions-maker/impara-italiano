@@ -290,6 +290,17 @@ public final class ImparaSuperApp {
         }
       });
     }
+
+    @JavascriptInterface
+    public String askLanguageEngine(String langCode, String query) {
+      return ParloraLanguageEngines.askEngineJson(langCode, query);
+    }
+
+    @JavascriptInterface
+    public void askGemmaForLang(String langCode, String query) {
+      String strictPrompt = ParloraLanguageEngines.buildGemmaPrompt(langCode, query);
+      askGemma(strictPrompt);
+    }
   }
 
   // ===== UTILIDADES DE COMPATIBILIDAD PARA ChatBubbles.java =====
@@ -898,7 +909,7 @@ function renderTutor(m){
     +'<div class="g3d tchat-head">'
     +'<div class="tava">'+L.flag+'</div>'
     +'<div style="flex:1;min-width:0"><div class="mtit" style="margin:0;font-size:14.5px">'+tn+' · '+L.short+'</div>'
-    +'<div class="msub" style="margin-top:1px;color:var(--acc)">● Profesora activa · Lección '+(step+1)+'/8</div></div>'
+    +'<div class="msub" style="margin-top:1px;color:var(--acc)">● MOTOR-'+L.id+' activo · Lección '+(step+1)+'/8</div></div>'
     +'<button onclick="clearTut()" class="tact-btn" title="Reiniciar clase">↺</button>'
     +'<button onclick="goSofia()" class="b3d pill" style="padding:5px 9px">🧠 Gemma</button>'
     +'</div>'
@@ -980,47 +991,111 @@ function quickTut(k){
   xp(5); render();
 }
 
+const PHRASES_8=[
+  [['buenos dias','buen dia'],['Magandang umaga!','Selamat pagi!','Buongiorno!','Good morning!','Guten Morgen!','Bonjour !','Bom dia!','¡Buenos días!'],'Buenos días','En Tagalo agrega "po" para respeto: Magandang umaga po!'],
+  [['buenas tardes'],['Magandang hapon!','Selamat sore!','Buon pomeriggio!','Good afternoon!','Guten Tag!','Bon après-midi !','Boa tarde!','¡Buenas tardes!'],'Buenas tardes','Se usa desde el mediodía hasta el atardecer.'],
+  [['buenas noches'],['Magandang gabi!','Selamat malam!','Buonasera! / Buonanotte!','Good evening! / Good night!','Guten Abend! / Gute Nacht!','Bonsoir ! / Bonne nuit !','Boa noite!','¡Buenas noches!'],'Buenas noches','Ideal para recibir huéspedes en el turno de noche.'],
+  [['como estas','que tal','como te va'],['Kumusta ka?','Apa kabar?','Come stai?','How are you?','Wie geht es dir?','Comment ça va ?','Tudo bem?','¿Cómo estás?'],'¿Cómo estás?','Formal: Kumusta po kayo? (TL) · Come sta? (IT) · Wie geht es Ihnen? (DE).'],
+  [['bien gracias','estoy bien','muy bien'],['Mabuti naman, salamat!','Baik, terima kasih!','Bene, grazie!','I am fine, thank you!','Mir geht es gut, danke!','Ça va bien, merci !','Tudo bem, obrigado!','¡Bien, gracias!'],'Bien, gracias','Respuesta natural al saludo diario.'],
+  [['muchas gracias','gracias'],['Maraming salamat po!','Terima kasih banyak!','Grazie mille!','Thank you so much!','Vielen Dank!','Merci beaucoup !','Muito obrigado!','¡Muchas gracias!'],'Muchas gracias','En portugués: obrigado (hombre) / obrigada (mujer).'],
+  [['de nada','por nada'],['Walang anuman!','Sama-sama!','Prego! / Figurati!','You are welcome!','Gern geschehen!','De rien !','De nada!','¡De nada!'],'De nada','Muy útil después de servir una bebida.'],
+  [['por favor'],['Pakiusap / ... po','Tolong / Silakan','Per favore','Please','Bitte','S’il vous plaît','Por favor','Por favor'],'Por favor','Hace cualquier petición más amable.'],
+  [['perdon','lo siento','disculpa','disculpe','permiso'],['Pasensya na po / Makikiraan po','Maaf / Permisi','Mi scusi / Scusa','Excuse me / Sorry','Entschuldigung','Excusez-moi / Pardon','Com licença / Desculpe','Disculpe / Perdón'],'Disculpe / Perdón','Úsalo al pasar detrás en la barra o pedir paso.'],
+  [['adios','hasta luego','hasta manana','chao','nos vemos'],['Paalam! / Kita tayo bukas!','Sampai jumpa besok!','Arrivederci! / A domani!','Goodbye! / See you tomorrow!','Tschüss! / Bis morgen!','Au revoir ! / À demain !','Tchau! / Até amanhã!','¡Adiós! / ¡Hasta mañana!'],'Adiós / Hasta mañana','Despedida amistosa para compañeros y huéspedes.'],
+  [['me llamo','mi nombre','como te llamas'],['Ako si German. Ano ang pangalan mo?','Nama saya German. Siapa nama kamu?','Mi chiamo German. Come ti chiami?','My name is German. What is your name?','Ich heiße German. Wie heißt du?','Je m’appelle German. Comment tu t’appelles ?','Meu nome é German. Qual é o seu nome?','Me llamo German. ¿Cómo te llamas?'],'Presentación (Me llamo...)','Cambia el nombre si quieres practicar con otro.'],
+  [['no entiendo','despacio','repite'],['Hindi ko maintindihan. Dahan-dahan po.','Saya tidak mengerti. Pelan-pelan ya.','Non capisco. Più lentamente, per favore.','I do not understand. Speak slowly, please.','Ich verstehe nicht. Langsamer, bitte.','Je ne comprends pas. Plus lentement, SVP.','Não entendo. Mais devagar, por favor.','No entiendo. Más despacio, por favor.'],'No entiendo / Más despacio','Frase salvavidas cuando alguien habla muy rápido.'],
+  [['cuanto cuesta','precio','la cuenta'],['Magkano ito? / Ang bill po.','Berapa harganya? / Minta tagihan.','Quanto costa? / Il conto, per favore.','How much is this? / The check, please.','Wie viel kostet das? / Die Rechnung, bitte.','Combien ça coûte ? / L’addition, SVP.','Quanto custa? / A conta, por favor.','¿Cuánto cuesta? / La cuenta, por favor.'],'¿Cuánto cuesta? / La cuenta','Clave para compras y servicio en barra.'],
+  [['bano','donde esta el bano'],['Nasaan ang banyo?','Di mana toiletnya?','Dov’è il bagno?','Where is the restroom?','Wo ist die Toilette?','Où sont les toilettes ?','Onde fica o banheiro?','¿Dónde está el baño?'],'¿Dónde está el baño?','Pregunta muy frecuente de los huéspedes.'],
+  [['agua','tengo sed'],['Tubig / Gusto ko ng tubig.','Air / Saya mau air minum.','Acqua / Vorrei dell’acqua.','Water / I would like some water.','Wasser / Ich hätte gern Wasser.','Eau / Je voudrais de l’eau.','Água / Quero água, por favor.','Agua / Quisiera agua.'],'Agua','Pídela fría o sin gas según el idioma.'],
+  [['hielo'],['Yelo / Gusto mo ba ng yelo?','Es batu / Mau pakai es batu?','Ghiaccio / Con ghiaccio?','Ice / With ice or neat?','Eis / Mit Eis oder ohne Eis?','Glaçons / Avec glaçons ?','Gelo / Com gelo ou sem gelo?','Hielo / ¿Con hielo?'],'Hielo','Frase diaria indispensable en el bar.'],
+  [['cerveza','vino','cafe'],['Serbesa · Alak · Kape','Bir · Anggur · Kopi','Birra · Vino · Caffè','Beer · Wine · Coffee','Bier · Wein · Kaffee','Bière · Vin · Café','Cerveja · Vinho · Café','Cerveza · Vino · Café'],'Cerveza · Vino · Café','Las 3 bebidas más pedidas a bordo.'],
+  [['salud','brindis'],['Mabuhay! / Tagay!','Bersulang!','Cin cin! / Alla salute!','Cheers!','Prost! / Zum Wohl!','Santé !','Saúde!','¡Salud!'],'¡Salud! (Brindis)','Perfecto para brindar con huéspedes y amigos.'],
+  [['tengo hambre','hambre','vamos a comer'],['Gutom na ako / Kumain tayo!','Saya lapar / Ayo makan!','Ho fame / Mangiamo!','I am hungry / Let’s eat!','Ich habe Hunger / Essen wir!','J’ai faim / On mange !','Estou com fome / Vamos comer!','Tengo hambre / ¡Vamos a comer!'],'Tengo hambre / Vamos a comer','Muy útil para el crew mess con compañeros.'],
+  [['te amo','te quiero'],['Mahal kita!','Aku cinta kamu!','Ti amo!','I love you!','Ich liebe dich!','Je t’aime !','Eu te amo!','¡Te amo!'],'Te amo','Dilo con calma y buena entonación.'],
+  [['te extrano','me haces falta'],['Namimiss kita!','Aku kangen kamu!','Mi manchi!','I miss you!','Ich vermisse dich!','Tu me manques !','Sinto sua falta!','¡Te extraño!'],'Te extraño','Muy usado en mensajes y despedidas.'],
+  [['hermosa','guapa','linda','bonita'],['Ang ganda mo!','Kamu cantik sekali!','Sei bellissima!','You are gorgeous!','Du bist wunderschön!','Tu es magnifique !','Você é linda!','¡Eres hermosa!'],'Eres hermosa / linda','Cumplido directo y natural.'],
+  [['ayuda','ayudame'],['Tulong! / Puwede bang patulong?','Tolong! / Bisa bantu saya?','Aiuto! / Può aiutarmi?','Help! / Can you help me?','Hilfe! / Können Sie mir helfen?','Au secours ! / Pouvez-vous m’aider ?','Socorro! / Pode me ajudar?','¡Ayuda! / ¿Me ayudas?'],'Ayuda / ¿Me ayudas?','Sirve tanto para trabajo en equipo como emergencias.'],
+  [['cansado','descansar','trabajo'],['Pagod na ako / Trabaho','Saya capek / Kerja','Sono stanco / Lavoro','I am tired / Work','Ich bin müde / Arbeit','Je suis fatigué / Travail','Estou cansado / Trabalho','Estoy cansado / Trabajo'],'Estoy cansado / Trabajo','Vocabulario diario después del turno.'],
+  [['amigo','hermano','hermana'],['Kaibigan · Kuya · Ate','Teman · Mas · Mbak','Amico · Fratello · Sorella','Friend · Brother · Sister','Freund · Bruder · Schwester','Ami · Frère · Sœur','Amigo · Irmão · Irmã','Amigo · Hermano · Hermana'],'Amigo / Hermano / Hermana','En Filipinas "Kuya/Ate" y en Indonesia "Mas/Mbak" son señal de respeto.'],
+  [['si y no','como se dice si','como se dice no'],['Oo (Opo) / Hindi (Hindi po)','Ya / Tidak','Sì / No','Yes / No','Ja / Nein','Oui / Non','Sim / Não','Sí / No'],'Sí / No','Respuestas básicas afirmativa y negativa.']
+];
+
+function normQ(s){
+  return String(s||'').toLowerCase()
+    .normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
+    .replace(/[^a-z0-9\\s]/g,' ').replace(/\\s+/g,' ').trim();
+}
+
 function sendTut(useGemma){
   const inp=document.getElementById('tutInp');
   const q=(inp?inp.value:'').trim();
   if(!q){tst('Escribe una pregunta primero');return;}
   const L=LANGS[S.l], T=TUTORS[L.id]||TUTORS.IT, tn=T.n;
   if(useGemma){
+    if(BR&&BR.askGemmaForLang){BR.askGemmaForLang(L.id,q);return;}
     const p='Eres '+tn+', profesora nativa de '+L.name+'. Enséñame en '+L.name+' con traducción al español, pronunciación fonética fácil y 1 mini-ejercicio para practicar: '+q;
     if(BR){BR.askGemma(p);return;}
     tst('Abriendo Gemma...'); return;
   }
   S.chat[L.id].push({u:true,txt:q});
-  const ql=q.toLowerCase();
-  const hit=allD().find(x=>x.f.toLowerCase().includes(ql)||x.b.toLowerCase().includes(ql));
-  let msg;
-  if(ql.includes('leccion')||ql.includes('lección')||ql.includes('clase')||ql.includes('enseñ')||ql.includes('ensen')||ql.includes('empez')||ql.includes('aprender')){
+  const qn=normQ(q);
+  if(qn.includes('leccion')||qn.includes('clase')||qn.includes('empez')){
     teachNextLesson(); return;
-  } else if(ql.includes('explic')||ql.includes('ecplic')||ql.includes('como funciona')||ql.includes('por que')){
+  }
+  if(BR&&BR.askLanguageEngine){
+    try{
+      const res=JSON.parse(BR.askLanguageEngine(L.id,q));
+      if(res&&(res.found||res.tr)){
+        S.chat[L.id].push({u:false,phrase:res.phrase||'',tr:res.tr||'',exp:res.exp||''});
+        xp(10); render(); return;
+      }
+    }catch(e){}
+  }
+  const cq=qn
+    .replace(/^(como se dic[e3]|como se dis[e3]|como se escribe|como digo|que significa|traduce|traducir|dime|ensename)\\s+/,'')
+    .replace(/\\s+(en\\s+)?(tagalo|filipino|indonesio|italiano|ingles|aleman|frances|portugues|espanol)$/,'')
+    .trim();
+
+  const pHit=PHRASES_8.find(p=>p[0].some(k=>qn.includes(k)||cq===k));
+  const dHit=!pHit&&cq.length>=2?allD().find(x=>{
+    const fb=normQ(x.f), bb=normQ(x.b);
+    return bb.includes(cq)||fb.includes(cq)||(cq.length>=3&&(qn.includes(bb)||qn.includes(fb)));
+  }):null;
+
+  let msg;
+  if(pHit){
+    const ans=pHit[1][S.l]||pHit[1][0];
+    msg={phrase:ans,
+      tr:'«'+pHit[2]+'» en '+L.name+' se dice así:',
+      exp:'• Frase exacta: '+ans+'\\n• Tip de '+tn+': '+pHit[3]+'\\n👉 Toca ▶ para escucharla normal o 🐢 para oírla despacio (0.75x).'};
+  } else if(dHit){
+    msg={phrase:dHit.f,
+      tr:'«'+dHit.b+'» en '+L.short+' se dice: '+dHit.f+' ('+dHit.t+')',
+      exp:'• Palabra / frase: '+dHit.f+' = '+dHit.b+'\\n• Ejemplo en contexto: '+L.bar[0][0]+' ('+L.bar[0][1]+')\\n👉 Toca ▶ para oírlo o 🐢 lento.'};
+  } else if(qn.includes('leccion')||qn.includes('clase')||qn.includes('empez')||qn.includes('aprender')){
+    teachNextLesson(); return;
+  } else if(qn.includes('explic')||qn.includes('ecplic')||qn.includes('como funciona')||qn.includes('por que')){
     const prev=[...S.chat[L.id]].reverse().find(x=>!x.u&&x.phrase);
     const ref=prev?prev.phrase:L.greet;
     msg={phrase:ref,tr:'Te lo explico claro paso a paso:',
-      exp:'1) En '+L.name+', esta frase se usa tal cual en conversación diaria.\\n2) Estructura base (Pronombres): '+L.pro.slice(0,4).map(p=>p[0]+'='+p[1]).join(', ')+'.\\n3) Tiempos verbales:\\n• Pasado: '+L.gram[0][1]+'\\n• Presente: '+L.gram[1][1]+'\\n• Futuro: '+L.gram[2][1]+'\\n4) Toca 🐢 para oírla lento o 🧠 Gemma si quieres más ejemplos.'};
-  } else if(ql.includes('numer')||ql.includes('númer')||ql.includes('contar')||ql.includes('mate')){
+      exp:'1) En '+L.name+', esta frase se usa tal cual en conversación diaria.\\n2) Pronombres clave: '+L.pro.slice(0,4).map(p=>p[0]+'='+p[1]).join(', ')+'.\\n3) Tiempos verbales:\\n• Pasado: '+L.gram[0][1]+'\\n• Presente: '+L.gram[1][1]+'\\n• Futuro: '+L.gram[2][1]+'\\n4) Toca 🐢 para oírla lento o 🧠 Gemma para más ejemplos.'};
+  } else if(qn.includes('numer')||qn.includes('contar')||qn.includes('mate')){
     msg={phrase:L.num.slice(0,5).map(n=>n[1]).join(', '),tr:'Números y cuentas en '+L.short+':',
       exp:L.num.map(n=>'• '+n[0]+' = '+n[1]).join('  |  ')+'\\n\\nMatemáticas:\\n'+L.math.map(x=>'• '+x[0]+' → '+x[1]).join('\\n')};
-  } else if(ql.includes('verb')||ql.includes('gram')||ql.includes('pasado')||ql.includes('futuro')||ql.includes('presente')){
+  } else if(qn.includes('verb')||qn.includes('gram')||qn.includes('pasado')||qn.includes('futuro')||qn.includes('presente')){
     msg={phrase:L.gram[1][1],tr:'Clase de verbos y tiempos en '+L.short+':',
       exp:'• Pasado: '+L.gram[0][1]+'\\n• Presente: '+L.gram[1][1]+'\\n• Futuro: '+L.gram[2][1]+'\\n• Pronombres: '+L.pro.map(p=>p[0]+' ('+p[1]+')').join(', ')};
-  } else if(hit){
-    msg={phrase:hit.f,tr:'En '+L.short+' se dice así → '+hit.b+' ('+hit.t+')',
-      exp:'Ejemplo útil en '+L.short+':\\n• '+L.bar[0][0]+' ('+L.bar[0][1]+')\\n👉 Tu turno: toca ▶ para escucharlo y 🐢 para practicarlo despacio.'};
-  } else if(ql.includes('amor')||ql.includes('ligar')||ql.includes('bonit')){
+  } else if(qn.includes('amor')||qn.includes('ligar')){
     msg={phrase:L.love[0][0],tr:L.love[0][1],exp:'Otras frases románticas:\\n'+L.love.map(x=>'• '+x[0]+' → '+x[1]).join('\\n')};
-  } else if(ql.includes('bar')||ql.includes('hielo')||ql.includes('bebida')||ql.includes('trago')){
+  } else if(qn.includes('bar')||qn.includes('bebida')||qn.includes('trago')){
     msg={phrase:L.bar[0][0],tr:L.bar[0][1],exp:'Más frases de barra:\\n• '+L.bar[1][0]+' → '+L.bar[1][1]+'\\n• '+L.bar[2][0]+' → '+L.bar[2][1]};
-  } else if(ql.includes('slang')||ql.includes('calle')||ql.includes('modismo')){
+  } else if(qn.includes('slang')||qn.includes('calle')||qn.includes('modismo')){
     msg={phrase:L.slang[0][0]+' · '+L.slang[1][0],tr:L.slang[0][1]+' / '+L.slang[1][1],exp:L.slang.map(x=>'• '+x[0]+' = '+x[1]).join('\\n')};
-  } else if(ql.includes('hola')||ql.includes('saludo')||ql.includes('buenos')){
-    msg={phrase:T.intro,tr:'¡Hola! Soy '+tn+' ('+L.name+').',exp:'• Saludo diario: '+L.greet+'\\n• Bienvenida: '+L.wel+'\\n• Tip cultural: '+L.cult[1]+'\\n👉 Toca "🎓 Siguiente Lección" para empezar tu clase.'};
+  } else if(qn==='hola'||qn==='saludo'||qn==='saludos'){
+    msg={phrase:L.greet+' '+L.wel,tr:'¡Hola! Soy '+tn+' ('+L.name+').',exp:'• Saludo diario: '+L.greet+'\\n• Bienvenida: '+L.wel+'\\n• Pregúntame cómo se dice cualquier frase (ej. "buenos días", "gracias", "la cuenta") o toca "🎓 Siguiente Lección".'};
   } else {
-    msg={phrase:L.greet,tr:tn+' · Práctica sobre "'+q+'" en '+L.name+':',
-      exp:'En modo offline puedo darte tu clase paso a paso ("🎓 Siguiente Lección"), números, verbos, bar, saludos, amor y slang al instante.\\nPara una clase libre y profunda sobre "'+q+'", toca el botón 🧠 Preguntar a '+tn+' con Gemma Local.'};
+    msg={phrase:L.greet,tr:'No tengo "'+q+'" en el diccionario rápido offline:',
+      exp:'Toca el botón azul de abajo "🧠 Preguntar a '+tn+' con Gemma Local" para que la IA te traduzca y explique "'+q+'" al instante en '+L.name+'.'};
   }
   S.chat[L.id].push({u:false,...msg});
   xp(10); render();
