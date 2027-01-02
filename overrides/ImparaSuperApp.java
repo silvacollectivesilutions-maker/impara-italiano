@@ -768,8 +768,17 @@ const REAL=[
   private static String htmlPart4AppLogic() {
     return """
 const STYLES=[['flip','Flip'],['bento','Bento'],['cyber','Cyber'],['edit','Edit']];
-const TUTORS={TL:'Maya',ID:'Sari',IT:'Sofía',EN:'Emma',DE:'Lena',FR:'Camille',PT:'Clara',ES:'Nova'};
-const S={l:0,tab:0,st:0,xp:BR?BR.getXp():240,dq:'',photos:[],folders:[],spk:[],chat:{}};
+const TUTORS={
+  TL:{n:'Prof. Maya',city:'Manila',intro:'Magandang araw! Ako si Maya, ang guro mo sa Tagalo.',ask:'Subukan mong sabihin: "Kumusta ka?"'},
+  ID:{n:'Prof. Sari',city:'Bali',intro:'Halo! Saya Sari, guru bahasa Indonesia kamu.',ask:'Coba katakan: "Apa kabar?"'},
+  IT:{n:'Prof. Sofía',city:'Roma',intro:'Ciao! Sono Sofía, la tua professoressa di italiano.',ask:'Prova a dire: "Ciao, come stai?"'},
+  EN:{n:'Prof. Emma',city:'Londres',intro:'Hi! I am Emma, your English teacher.',ask:'Try saying: "How is it going?"'},
+  DE:{n:'Prof. Lena',city:'Múnich',intro:'Hallo! Ich bin Lena, deine Deutschlehrerin.',ask:'Versuch zu sagen: "Wie geht es dir?"'},
+  FR:{n:'Prof. Camille',city:'París',intro:'Bonjour ! Je suis Camille, ta professeure de français.',ask:'Essaie de dire : "Bonjour, comment ça va ?"'},
+  PT:{n:'Prof. Clara',city:'Río',intro:'Olá! Eu sou a Clara, sua professora de português.',ask:'Tente dizer: "Olá, tudo bem?"'},
+  ES:{n:'Prof. Nova',city:'Madrid',intro:'¡Hola! Soy Nova, tu profesora de español.',ask:'Practica diciendo: "¡Bienvenido a bordo!"'}
+};
+const S={l:0,tab:0,st:0,xp:BR?BR.getXp():240,dq:'',photos:[],folders:[],spk:[],chat:{},lstep:{}};
 
 function loadF(){
   try{
@@ -871,20 +880,26 @@ function render(){
 }
 
 function renderTutor(m){
-  const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
+  const L=LANGS[S.l], T=TUTORS[L.id]||TUTORS.IT, tn=T.n;
   if(!S.chat[L.id]){
     S.chat[L.id]=[{u:false,
-      phrase:L.greet+' '+L.wel,
-      tr:'¡Hola! ¿Cómo estás? ¡Bienvenido!',
-      exp:'Soy '+tn+', tu tutora de '+L.name+' (estilo Sofía).\\n• Pregúntame cómo se dice cualquier frase, pídemelo explicado paso a paso o toca un tema rápido abajo.\\n• Si quieres una respuesta larga de IA abierta, toca 🧠 Gemma.'}];
+      phrase:T.intro,
+      tr:'¡Hola! Soy '+tn+' ('+L.name+' · '+T.city+').',
+      exp:'Voy a enseñarte '+L.name+' paso a paso en su propio idioma:\\n1) Toca "🎓 Siguiente Lección" para tomar tu clase guiada (8 lecciones completas).\\n2) Escríbeme cualquier palabra, frase o tema (verbos, números, bar, amor, slang) y te respondo en '+L.short+' con explicación.\\n3) '+T.ask+' (toca ▶ para oírme o 🐢 lento 0.75x).'}];
   }
-  const hist=S.chat[L.id];
+  const hist=S.chat[L.id], step=(S.lstep[L.id]||0)%8;
   m.innerHTML='<div class="tchat-wrap">'
+    +'<div class="tchips" style="padding:2px 0 4px">'
+    +LANGS.map((lg,i)=>{
+      const tt=(TUTORS[lg.id]||TUTORS.IT).n.replace('Prof. ','');
+      return '<button onclick="S.l='+i+';render();tst(\\''+lg.flag+' '+tt+' · '+lg.short+'\\')" class="'+(i===S.l?'b3d':'g3d')+' pill" style="flex-shrink:0">'+lg.flag+' '+tt+'</button>';
+    }).join('')
+    +'</div>'
     +'<div class="g3d tchat-head">'
     +'<div class="tava">'+L.flag+'</div>'
     +'<div style="flex:1;min-width:0"><div class="mtit" style="margin:0;font-size:14.5px">'+tn+' · '+L.short+'</div>'
-    +'<div class="msub" style="margin-top:1px;color:var(--acc)">● Tutora activa · Offline + Gemma</div></div>'
-    +'<button onclick="clearTut()" class="tact-btn" title="Limpiar chat">↺</button>'
+    +'<div class="msub" style="margin-top:1px;color:var(--acc)">● Profesora activa · Lección '+(step+1)+'/8</div></div>'
+    +'<button onclick="clearTut()" class="tact-btn" title="Reiniciar clase">↺</button>'
     +'<button onclick="goSofia()" class="b3d pill" style="padding:5px 9px">🧠 Gemma</button>'
     +'</div>'
     +'<div id="tList" class="tchat-list">'
@@ -892,7 +907,7 @@ function renderTutor(m){
       if(it.u) return '<div class="tmsg-u">'+esc(it.txt)+'</div>';
       const si=spkReg(it.phrase||'',L.id);
       return '<div class="tbub-ai">'
-        +'<div class="tbub-who"><span>'+L.flag+' '+tn+' · '+L.short+'</span><span style="color:#94a3b8">Offline</span></div>'
+        +'<div class="tbub-who"><span>'+L.flag+' '+tn+' · '+L.short+'</span><span style="color:#94a3b8">Profesora</span></div>'
         +(it.phrase?'<div class="tbub-phrase">'+esc(it.phrase)+'</div>':'')
         +(it.tr?'<div class="tbub-tr">'+esc(it.tr)+'</div>':'')
         +(it.exp?'<div class="tbub-exp">'+esc(it.exp)+'</div>':'')
@@ -906,26 +921,45 @@ function renderTutor(m){
     }).join('')
     +'</div>'
     +'<div class="tchips">'
-    +'<button onclick="quickTut(\\'bar\\')" class="g3d pill">🍸 Bar VIP</button>'
-    +'<button onclick="quickTut(\\'saludo\\')" class="g3d pill">👋 Saludos</button>'
-    +'<button onclick="quickTut(\\'gram\\')" class="g3d pill">⏳ Gramática</button>'
-    +'<button onclick="quickTut(\\'love\\')" class="g3d pill">❤️ Amor</button>'
-    +'<button onclick="quickTut(\\'slang\\')" class="g3d pill">🔥 Slang</button>'
-    +'<button onclick="quickTut(\\'math\\')" class="g3d pill">➗ Mate</button>'
+    +'<button onclick="teachNextLesson()" class="b3d pill" style="flex-shrink:0">🎓 Siguiente Lección</button>'
+    +'<button onclick="quickTut(\\'saludo\\')" class="g3d pill" style="flex-shrink:0">👋 Saludos</button>'
+    +'<button onclick="quickTut(\\'gram\\')" class="g3d pill" style="flex-shrink:0">⏳ Gramática</button>'
+    +'<button onclick="quickTut(\\'bar\\')" class="g3d pill" style="flex-shrink:0">🍸 Bar VIP</button>'
+    +'<button onclick="quickTut(\\'love\\')" class="g3d pill" style="flex-shrink:0">❤️ Amor</button>'
+    +'<button onclick="quickTut(\\'slang\\')" class="g3d pill" style="flex-shrink:0">🔥 Slang</button>'
+    +'<button onclick="quickTut(\\'math\\')" class="g3d pill" style="flex-shrink:0">➗ Mate</button>'
     +'</div>'
     +'<div class="g3d tcomp">'
-    +'<div class="tbar" style="margin-top:0"><input id="tutInp" class="finp" placeholder="Mensaje a '+tn+' ('+L.short+')..." onkeydown="if(event.key===\\'Enter\\')sendTut(false)">'
+    +'<div class="tbar" style="margin-top:0"><input id="tutInp" class="finp" placeholder="Pregunta a '+tn+' en '+L.short+' o español..." onkeydown="if(event.key===\\'Enter\\')sendTut(false)">'
     +'<button onclick="sendTut(false)" class="b3d abtn" style="flex-shrink:0;padding:10px 14px">➤</button></div>'
-    +'<button onclick="sendTut(true)" class="g3d abtn wf" style="padding:7px;font-size:11px;color:var(--acc)">🧠 Enviar esta pregunta a Gemma Local</button>'
+    +'<button onclick="sendTut(true)" class="g3d abtn wf" style="padding:7px;font-size:11px;color:var(--acc)">🧠 Preguntar a '+tn+' con Gemma Local</button>'
     +'</div></div>';
   setTimeout(()=>{const tl=document.getElementById('tList');if(tl)tl.scrollTop=tl.scrollHeight;},30);
 }
 
-function clearTut(){const L=LANGS[S.l];delete S.chat[L.id];tst('Chat reiniciado');render();}
+function clearTut(){const L=LANGS[S.l];delete S.chat[L.id];S.lstep[L.id]=0;tst('Clase reiniciada');render();}
 function delTut(idx){const L=LANGS[S.l];if(S.chat[L.id]){S.chat[L.id].splice(idx,1);render();}}
 
+function teachNextLesson(){
+  const L=LANGS[S.l], T=TUTORS[L.id]||TUTORS.IT;
+  const st=(S.lstep[L.id]||0)%8;
+  S.lstep[L.id]=st+1;
+  const lessons=[
+    {phrase:L.greet+' '+L.wel,tr:'Lección 1/8 · Saludos y Cortesía en '+L.name,exp:'• Saludo: '+L.greet+'\\n• Bienvenida: '+L.wel+'\\n• Regla cultural: '+L.cult[1]+'\\n\\n👉 Práctica: Toca ▶, repítelo en voz alta y luego toca "🎓 Siguiente Lección".'},
+    {phrase:L.vow,tr:'Lección 2/8 · Abecedario y Vocales ('+L.short+')',exp:'• Alfabeto: '+L.alpha+'\\n• Sílabas clave: '+L.syl+'\\n\\n👉 Práctica: Escucha con 🐢 (0.75x) para fijar los sonidos base.'},
+    {phrase:L.pro.map(p=>p[0]).join(' · '),tr:'Lección 3/8 · Pronombres Personales',exp:L.pro.map(p=>'• '+p[0]+' = '+p[1]).join('\\n')+'\\n\\n👉 Práctica: Combina tu pronombre con un saludo en '+L.short+'.'},
+    {phrase:L.gram[1][1],tr:'Lección 4/8 · Pasado, Presente y Futuro',exp:'• Pasado: '+L.gram[0][1]+'\\n• Presente: '+L.gram[1][1]+'\\n• Futuro: '+L.gram[2][1]+'\\n\\n👉 Práctica: Observa cómo cambia la acción en los 3 tiempos.'},
+    {phrase:L.num.slice(0,5).map(n=>n[1]).join(', '),tr:'Lección 5/8 · Números y Matemáticas en '+L.short,exp:'• Números: '+L.num.map(n=>n[0]+'='+n[1]).join(' · ')+'\\n• Operaciones:\\n'+L.math.map(x=>'  '+x[0]+' → '+x[1]).join('\\n')},
+    {phrase:L.bar[0][0],tr:'Lección 6/8 · Servicio en el Bar VIP',exp:L.bar.map(b=>'• '+b[0]+' → '+b[1]).join('\\n')+'\\n\\n👉 Práctica: Úsalo hoy en tu turno con confianza.'},
+    {phrase:L.col.slice(0,4).map(c=>c[0]).join(' · '),tr:'Lección 7/8 · Colores, Naturaleza y Lectura',exp:'• Colores: '+L.col.map(c=>c[0]+'='+c[1]).join(', ')+'\\n• Historia corta: '+L.story[1]+'\\n• Traducción: '+L.story[2]},
+    {phrase:L.slang[0][0]+' · '+L.love[0][0],tr:'Lección 8/8 · Fluidez, Amor y Slang Real',exp:'• Amor: '+L.love.map(x=>x[0]+' ('+x[1]+')').join(' · ')+'\\n• Slang de '+L.ct+': '+L.slang.map(x=>x[0]+'='+x[1]).join(' · ')+'\\n\\n🎉 ¡Completaste el ciclo de 8 lecciones con '+T.n+'!'}
+  ];
+  S.chat[L.id].push({u:false,...lessons[st]});
+  xp(15); render();
+}
+
 function explainMore(idx){
-  const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
+  const L=LANGS[S.l], tn=(TUTORS[L.id]||TUTORS.IT).n;
   const it=S.chat[L.id]&&S.chat[L.id][idx]; if(!it)return;
   S.chat[L.id].push({u:false,
     phrase:it.phrase,
@@ -950,9 +984,9 @@ function sendTut(useGemma){
   const inp=document.getElementById('tutInp');
   const q=(inp?inp.value:'').trim();
   if(!q){tst('Escribe una pregunta primero');return;}
-  const L=LANGS[S.l], tn=TUTORS[L.id]||'Sofía';
+  const L=LANGS[S.l], T=TUTORS[L.id]||TUTORS.IT, tn=T.n;
   if(useGemma){
-    const p='[Tutora '+tn+' · Idioma '+L.name+'] Explícame claro paso a paso en español con ejemplos y pronunciación en '+L.name+': '+q;
+    const p='Eres '+tn+', profesora nativa de '+L.name+'. Enséñame en '+L.name+' con traducción al español, pronunciación fonética fácil y 1 mini-ejercicio para practicar: '+q;
     if(BR){BR.askGemma(p);return;}
     tst('Abriendo Gemma...'); return;
   }
@@ -960,14 +994,22 @@ function sendTut(useGemma){
   const ql=q.toLowerCase();
   const hit=allD().find(x=>x.f.toLowerCase().includes(ql)||x.b.toLowerCase().includes(ql));
   let msg;
-  if(ql.includes('explic')||ql.includes('ecplic')||ql.includes('como funciona')||ql.includes('por que')){
+  if(ql.includes('leccion')||ql.includes('lección')||ql.includes('clase')||ql.includes('enseñ')||ql.includes('ensen')||ql.includes('empez')||ql.includes('aprender')){
+    teachNextLesson(); return;
+  } else if(ql.includes('explic')||ql.includes('ecplic')||ql.includes('como funciona')||ql.includes('por que')){
     const prev=[...S.chat[L.id]].reverse().find(x=>!x.u&&x.phrase);
     const ref=prev?prev.phrase:L.greet;
     msg={phrase:ref,tr:'Te lo explico claro paso a paso:',
       exp:'1) En '+L.name+', esta frase se usa tal cual en conversación diaria.\\n2) Estructura base (Pronombres): '+L.pro.slice(0,4).map(p=>p[0]+'='+p[1]).join(', ')+'.\\n3) Tiempos verbales:\\n• Pasado: '+L.gram[0][1]+'\\n• Presente: '+L.gram[1][1]+'\\n• Futuro: '+L.gram[2][1]+'\\n4) Toca 🐢 para oírla lento o 🧠 Gemma si quieres más ejemplos.'};
+  } else if(ql.includes('numer')||ql.includes('númer')||ql.includes('contar')||ql.includes('mate')){
+    msg={phrase:L.num.slice(0,5).map(n=>n[1]).join(', '),tr:'Números y cuentas en '+L.short+':',
+      exp:L.num.map(n=>'• '+n[0]+' = '+n[1]).join('  |  ')+'\\n\\nMatemáticas:\\n'+L.math.map(x=>'• '+x[0]+' → '+x[1]).join('\\n')};
+  } else if(ql.includes('verb')||ql.includes('gram')||ql.includes('pasado')||ql.includes('futuro')||ql.includes('presente')){
+    msg={phrase:L.gram[1][1],tr:'Clase de verbos y tiempos en '+L.short+':',
+      exp:'• Pasado: '+L.gram[0][1]+'\\n• Presente: '+L.gram[1][1]+'\\n• Futuro: '+L.gram[2][1]+'\\n• Pronombres: '+L.pro.map(p=>p[0]+' ('+p[1]+')').join(', ')};
   } else if(hit){
-    msg={phrase:hit.f,tr:'Significa: '+hit.b+' ('+hit.t+')',
-      exp:'Ejemplo útil en '+L.short+':\\n• '+L.bar[0][0]+' ('+L.bar[0][1]+')\\nToca ▶ para oírlo normal o 🐢 para oírlo despacio.'};
+    msg={phrase:hit.f,tr:'En '+L.short+' se dice así → '+hit.b+' ('+hit.t+')',
+      exp:'Ejemplo útil en '+L.short+':\\n• '+L.bar[0][0]+' ('+L.bar[0][1]+')\\n👉 Tu turno: toca ▶ para escucharlo y 🐢 para practicarlo despacio.'};
   } else if(ql.includes('amor')||ql.includes('ligar')||ql.includes('bonit')){
     msg={phrase:L.love[0][0],tr:L.love[0][1],exp:'Otras frases románticas:\\n'+L.love.map(x=>'• '+x[0]+' → '+x[1]).join('\\n')};
   } else if(ql.includes('bar')||ql.includes('hielo')||ql.includes('bebida')||ql.includes('trago')){
@@ -975,10 +1017,10 @@ function sendTut(useGemma){
   } else if(ql.includes('slang')||ql.includes('calle')||ql.includes('modismo')){
     msg={phrase:L.slang[0][0]+' · '+L.slang[1][0],tr:L.slang[0][1]+' / '+L.slang[1][1],exp:L.slang.map(x=>'• '+x[0]+' = '+x[1]).join('\\n')};
   } else if(ql.includes('hola')||ql.includes('saludo')||ql.includes('buenos')){
-    msg={phrase:L.greet,tr:'¡Hola! ¿Cómo estás?',exp:'• Bienvenida: '+L.wel+'\\n• Respuesta / Tip de '+L.ct+': '+L.cult[1]+'\\n¿Qué quieres practicar ahora: bar, gramática, amor o slang?'};
+    msg={phrase:T.intro,tr:'¡Hola! Soy '+tn+' ('+L.name+').',exp:'• Saludo diario: '+L.greet+'\\n• Bienvenida: '+L.wel+'\\n• Tip cultural: '+L.cult[1]+'\\n👉 Toca "🎓 Siguiente Lección" para empezar tu clase.'};
   } else {
-    msg={phrase:L.greet,tr:'Sobre "'+q+'" en '+L.name+':',
-      exp:'En modo offline puedo enseñarte vocabulario, bar, saludos, gramática y slang al instante.\\nPara una explicación libre y completa sobre "'+q+'", toca el botón 🧠 Enviar a Gemma Local de abajo.'};
+    msg={phrase:L.greet,tr:tn+' · Práctica sobre "'+q+'" en '+L.name+':',
+      exp:'En modo offline puedo darte tu clase paso a paso ("🎓 Siguiente Lección"), números, verbos, bar, saludos, amor y slang al instante.\\nPara una clase libre y profunda sobre "'+q+'", toca el botón 🧠 Preguntar a '+tn+' con Gemma Local.'};
   }
   S.chat[L.id].push({u:false,...msg});
   xp(10); render();
