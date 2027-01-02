@@ -36,6 +36,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -43,6 +44,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Locale;
@@ -51,15 +53,8 @@ import org.json.JSONObject;
 
 /**
  * LiveGemma Multilingüe 3D · Arquitectura nativa estilo Duolingo.
- *
- * Incluye:
- *  - Selector inicial de 8 idiomas estilo Duolingo + cambio rápido en cabecera.
- *  - Ventana dedicada por idioma con: Inicio, Estudiar (Cursos A1-C2 + Verbos),
- *    Tutora IA conectada a Gemma Local real (en segundo plano, sin salir de la ventana),
- *    Cuaderno de frases guardadas y Modo Live Voz en vivo.
- *  - 8 Tutoras ilustradas con gestos animados en Canvas (parpadeo, respiración,
- *    pensando y boca animada al hablar; sin fotos).
- *  - Fondo 3D animado nativo (60fps) y botones 3D táctiles con relieve y brillo.
+ * Conectado directamente a las burbujas reales de Gemma Local (a.chat),
+ * ignorando las pistas de italiano y forzando el idioma de cada tutora.
  */
 public class LiveGemma {
     private static final String PREF = "impara_gems_v2";
@@ -68,7 +63,7 @@ public class LiveGemma {
     private static final String KEY_LANG_IDX = "parlora_active_lang_v4";
     private static final String KEY_XP = "parlora_xp_v4";
     private static final String KEY_NOTEBOOK_PREFIX = "parlora_nb_";
-    private static final String KEY_CHAT_PREFIX = "parlora_chat_";
+    private static final String KEY_CHAT_PREFIX = "parlora_chat_v2_";
 
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static TextToSpeech tts;
@@ -79,16 +74,16 @@ public class LiveGemma {
     // 1. MODELO DE LOS 8 IDIOMAS + 8 TUTORAS ANIMADAS + TEMARIO COMPLETO
     // =========================================================================
     static final class LangPack {
-        final String id, name, shortName, flag, ttsTag, country;
+        final String id, name, shortName, englishName, flag, ttsTag, country;
         final String tutorName, tutorCity;
         final int acc1, acc2, skinColor, hairColor, outfitColor, lipColor;
         final String greeting, welcome, subtitle;
-        final String[][] lessons; // { Nivel/Tema, Frase nativa, Traducción, Nota }
-        final String[][] verbs;   // { Verbo, Presente, Pasado, Futuro }
-        final String[][] daily;   // { Categoría, Frase nativa, Traducción }
+        final String[][] lessons;
+        final String[][] verbs;
+        final String[][] daily;
 
         LangPack(
-            String id, String name, String shortName, String flag, String ttsTag,
+            String id, String name, String shortName, String englishName, String flag, String ttsTag,
             String country, String tutorName, String tutorCity,
             int acc1, int acc2, int skinColor, int hairColor, int outfitColor, int lipColor,
             String greeting, String welcome, String subtitle,
@@ -97,6 +92,7 @@ public class LiveGemma {
             this.id = id;
             this.name = name;
             this.shortName = shortName;
+            this.englishName = englishName;
             this.flag = flag;
             this.ttsTag = ttsTag;
             this.country = country;
@@ -119,7 +115,7 @@ public class LiveGemma {
 
     private static final LangPack[] LANGS = new LangPack[] {
         new LangPack(
-            "TL", "Filipino / Tagalo", "Tagalo", "🇵🇭", "fil-PH", "Filipinas",
+            "TL", "Filipino / Tagalo", "Tagalo", "Tagalog (Filipino)", "🇵🇭", "fil-PH", "Filipinas",
             "Maya", "Manila",
             0xFF38BDF8, 0xFFFACC15, 0xFFE8B594, 0xFF1E1B2E, 0xFF0284C7, 0xFFE11D48,
             "Kumusta ka!", "Maligayang pagdating!",
@@ -145,7 +141,7 @@ public class LiveGemma {
             }
         ),
         new LangPack(
-            "ID", "Indonesio", "Indonesio", "🇮🇩", "id-ID", "Indonesia",
+            "ID", "Indonesio", "Indonesio", "Indonesian (Bahasa Indonesia)", "🇮🇩", "id-ID", "Indonesia",
             "Sari", "Bali",
             0xFFFB7185, 0xFFF97316, 0xFFDFA986, 0xFF191624, 0xFFE11D48, 0xFFBE123C,
             "Apa kabar?", "Selamat datang!",
@@ -171,7 +167,7 @@ public class LiveGemma {
             }
         ),
         new LangPack(
-            "IT", "Italiano", "Italiano", "🇮🇹", "it-IT", "Italia",
+            "IT", "Italiano", "Italiano", "Italian", "🇮🇹", "it-IT", "Italia",
             "Sofía", "Roma",
             0xFF34D399, 0xFFF43F5E, 0xFFF4CCB0, 0xFF3B221A, 0xFF059669, 0xFFE11D48,
             "Ciao! Come stai?", "Benvenuto!",
@@ -197,7 +193,7 @@ public class LiveGemma {
             }
         ),
         new LangPack(
-            "EN", "Inglés", "Inglés", "🇺🇸", "en-US", "EE.UU. / UK",
+            "EN", "Inglés", "Inglés", "English", "🇺🇸", "en-US", "EE.UU. / UK",
             "Emma", "Londres",
             0xFF60A5FA, 0xFFF43F5E, 0xFFF7D4BC, 0xFF9A6533, 0xFF2563EB, 0xFFDB2777,
             "Hey! How is it going?", "Welcome aboard!",
@@ -223,7 +219,7 @@ public class LiveGemma {
             }
         ),
         new LangPack(
-            "DE", "Alemán", "Alemán", "🇩🇪", "de-DE", "Alemania",
+            "DE", "Alemán", "Alemán", "German", "🇩🇪", "de-DE", "Alemania",
             "Lena", "Múnich",
             0xFFFBBF24, 0xFFEF4444, 0xFFF6D5BE, 0xFFD4A34A, 0xFFD97706, 0xFFE11D48,
             "Hallo! Wie geht es dir?", "Herzlich willkommen!",
@@ -249,7 +245,7 @@ public class LiveGemma {
             }
         ),
         new LangPack(
-            "FR", "Francés", "Francés", "🇫🇷", "fr-FR", "Francia",
+            "FR", "Francés", "Francés", "French", "🇫🇷", "fr-FR", "Francia",
             "Camille", "París",
             0xFF818CF8, 0xFFF43F5E, 0xFFF5D0B5, 0xFF4A2511, 0xFF4F46E5, 0xFFBE123C,
             "Bonjour ! Comment ça va ?", "Bienvenue à bord !",
@@ -275,7 +271,7 @@ public class LiveGemma {
             }
         ),
         new LangPack(
-            "PT", "Portugués", "Portugués", "🇧🇷", "pt-BR", "Brasil",
+            "PT", "Portugués", "Portugués", "Portuguese (Brazil)", "🇧🇷", "pt-BR", "Brasil",
             "Clara", "Río de Janeiro",
             0xFF22C55E, 0xFFFACC15, 0xFFE2AE88, 0xFF2B1810, 0xFF16A34A, 0xFFE11D48,
             "Olá! Tudo bem?", "Seja bem-vindo!",
@@ -301,7 +297,7 @@ public class LiveGemma {
             }
         ),
         new LangPack(
-            "ES", "Español", "Español", "🇪🇸", "es-ES", "Mundo Hispano",
+            "ES", "Español", "Español", "Spanish", "🇪🇸", "es-ES", "Mundo Hispano",
             "Nova", "Madrid",
             0xFFF59E0B, 0xFFEF4444, 0xFFEEC09E, 0xFF291711, 0xFFEA580C, 0xFFE11D48,
             "¡Hola! ¿Cómo estás?", "¡Bienvenido a bordo!",
@@ -517,7 +513,7 @@ public class LiveGemma {
             welcome.put("u", false);
             welcome.put("t", lang.greeting + " " + lang.welcome + "\n\nSoy " + lang.tutorName
                 + " (" + lang.tutorCity + "), tu profesora de " + lang.name
-                + " conectada al motor Gemma Local.\nEscríbeme cualquier palabra, frase o pregunta y practicamos aquí mismo.");
+                + " conectada al motor Gemma Local.\nEscríbeme cualquier palabra, frase o pregunta y te respondo en " + lang.shortName + ".");
             init.put(welcome);
         } catch (Exception ignored) {}
         return init;
@@ -747,7 +743,7 @@ public class LiveGemma {
         LinearLayout shell = new LinearLayout(a);
         shell.setOrientation(LinearLayout.VERTICAL);
 
-        // --- CABECERA ESTILO DUOLINGO (CAMBIO DE IDIOMA SIEMPRE ARRIBA) ---
+        // --- CABECERA ESTILO DUOLINGO ---
         LinearLayout header = new LinearLayout(a);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -783,7 +779,7 @@ public class LiveGemma {
         contentHost.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
         shell.addView(contentHost);
 
-        // --- DOCK INFERIOR 3D A OTRO NIVEL ---
+        // --- DOCK INFERIOR 3D ---
         LinearLayout dock = new LinearLayout(a);
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setBackgroundColor(0xEE060B18);
@@ -868,7 +864,7 @@ public class LiveGemma {
         renderTabRef[0].run();
     }
 
-    // --- PESTAÑA 0: INICIO (MISMA ESTRUCTURA QUE TU APP DE ITALIANO) ---
+    // --- PESTAÑA 0: INICIO ---
     private static View buildHomeTab(
         final MainActivity a, final LangPack L,
         final Runnable goStudy, final Runnable goTutor, final Runnable goNotebook
@@ -878,7 +874,6 @@ public class LiveGemma {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 24));
 
-        // Tarjeta Hero Principal
         LinearLayout hero = new LinearLayout(a);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 20));
@@ -925,7 +920,6 @@ public class LiveGemma {
         hero.addView(ctaRow);
         box.addView(hero);
 
-        // Botones Mi Cuaderno + Live Voz
         LinearLayout midRow = new LinearLayout(a);
         midRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(-1, -2);
@@ -946,7 +940,6 @@ public class LiveGemma {
         midRow.addView(bLive);
         box.addView(midRow);
 
-        // Sección "Tu ruta de hoy"
         TextView sec = new TextView(a);
         sec.setText("Tu ruta de hoy");
         sec.setTextColor(Color.WHITE);
@@ -970,7 +963,6 @@ public class LiveGemma {
         g2.addView(makeRouteTile(a, L, "Tutora " + L.tutorName + " ›", "Motor Gemma Local", goTutor, false));
         box.addView(g2);
 
-        // Tarjeta inferior de Tutora activa
         LinearLayout tCard = new LinearLayout(a);
         tCard.setOrientation(LinearLayout.HORIZONTAL);
         tCard.setGravity(Gravity.CENTER_VERTICAL);
@@ -1043,7 +1035,7 @@ public class LiveGemma {
         return tile;
     }
 
-    // --- PESTAÑA 1: ESTUDIAR (CURSO A1-C2 + VERBOS REALES + EXPRESIONES) ---
+    // --- PESTAÑA 1: ESTUDIAR ---
     private static View buildStudyTab(final MainActivity a, final LangPack L, final Runnable onXpChange) {
         ScrollView sv = new ScrollView(a);
         LinearLayout box = new LinearLayout(a);
@@ -1130,7 +1122,6 @@ public class LiveGemma {
             box.addView(card);
         }
 
-        // Sección Verbos Reales
         TextView vh = new TextView(a);
         vh.setText("⏳ Verbos reales · Presente, Pasado y Futuro");
         vh.setTextColor(Color.WHITE);
@@ -1172,7 +1163,6 @@ public class LiveGemma {
             box.addView(card);
         }
 
-        // Expresiones y Cultura
         TextView dh = new TextView(a);
         dh.setText("🔥 Slang, Amor y Números");
         dh.setTextColor(Color.WHITE);
@@ -1219,7 +1209,7 @@ public class LiveGemma {
         return sv;
     }
 
-    // --- PESTAÑA 2: TUTORA ANIMADA CONECTADA DIRECTO A GEMMA LOCAL REAL ---
+    // --- PESTAÑA 2: TUTORA ANIMADA CONECTADA DIRECTO A GEMMA LOCAL REAL (a.chat) ---
     private static View buildTutorTab(
         final MainActivity a, final LangPack L, final Handler h,
         final TutorAvatarView[] avHolder, final Runnable onXpChange
@@ -1228,7 +1218,6 @@ public class LiveGemma {
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
 
-        // Cabecera de Tutora Animada (con gestos estilo Sofía, sin fotos)
         LinearLayout tHead = new LinearLayout(a);
         tHead.setOrientation(LinearLayout.HORIZONTAL);
         tHead.setGravity(Gravity.CENTER_VERTICAL);
@@ -1253,7 +1242,7 @@ public class LiveGemma {
         tn.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
 
         final TextView statusTv = new TextView(a);
-        statusTv.setText("● Motor Gemma Local conectado · " + L.tutorCity);
+        statusTv.setText("● Motor Gemma Local · " + L.tutorCity);
         statusTv.setTextColor(L.acc1);
         statusTv.setTextSize(11.5f);
 
@@ -1267,7 +1256,6 @@ public class LiveGemma {
         tHead.addView(resetBtn);
         wrap.addView(tHead);
 
-        // Lista de Mensajes
         final ScrollView sv = new ScrollView(a);
         LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(-1, 0, 1f);
         svLp.topMargin = dp(a, 8);
@@ -1307,7 +1295,6 @@ public class LiveGemma {
             Toast.makeText(a, "Chat reiniciado", Toast.LENGTH_SHORT).show();
         });
 
-        // Chips rápidos
         HorizontalScrollView chipBar = new HorizontalScrollView(a);
         chipBar.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = new LinearLayout(a);
@@ -1321,7 +1308,6 @@ public class LiveGemma {
             "Enséñame slang real"
         };
 
-        // Caja de entrada
         LinearLayout inputBar = new LinearLayout(a);
         inputBar.setOrientation(LinearLayout.HORIZONTAL);
         inputBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1351,24 +1337,23 @@ public class LiveGemma {
 
                 JSONObject am = new JSONObject();
                 am.put("u", false);
-                am.put("t", "🧠 " + L.tutorName + " está pensando con Gemma Local...");
+                am.put("t", "🧠 " + L.tutorName + " está generando respuesta en " + L.shortName + " con Gemma Local...");
                 history.put(am);
             } catch (Exception ignored) {}
 
             final int replyIndex = history.length() - 1;
             renderMsgs[0].run();
             av.setMood(2); // pensando
-            statusTv.setText("● Pensando con Gemma Local...");
+            statusTv.setText("● Pensando con Gemma Local (~10s)...");
             addXp(a, 10);
             onXpChange.run();
 
-            final String beforeSnap = extractLatestReply(a.getWindow().getDecorView(), "");
-            String prompt = "[ROL: " + L.tutorName + " de " + L.tutorCity + ", profesora nativa de " + L.name + "] "
-                + "Responde EXCLUSIVAMENTE enseñando " + L.name + " (NO uses italiano salvo que el idioma sea italiano). "
-                + "Da la frase exacta en " + L.name + ", su traducción al español y una explicación breve y clara.\n"
-                + "Alumno: " + q;
+            ViewGroup chatVg = getChatViewGroup(a);
+            final int beforeCount = (chatVg != null) ? chatVg.getChildCount() : 0;
+            final String beforeLast = extractLatestChatBubble(a, 0, "");
+            final String prompt = buildStrictLanguagePrompt(L, q);
 
-            sendAndAutoSubmit(a, prompt, h);
+            sendToGemma(a, prompt, h);
 
             final String[] lastStream = { "" };
             final int[] stable = { 0 };
@@ -1377,8 +1362,8 @@ public class LiveGemma {
             Runnable poller = new Runnable() {
                 @Override public void run() {
                     ticks[0]++;
-                    String latest = extractLatestReply(a.getWindow().getDecorView(), beforeSnap);
-                    if (latest != null && !latest.isEmpty() && !latest.equals(beforeSnap)) {
+                    String latest = extractLatestChatBubble(a, beforeCount, beforeLast);
+                    if (latest != null && !latest.isEmpty() && !latest.equals(beforeLast)) {
                         if (!latest.equals(lastStream[0])) {
                             lastStream[0] = latest;
                             stable[0] = 0;
@@ -1391,31 +1376,33 @@ public class LiveGemma {
                         } else {
                             stable[0]++;
                         }
-                        if (stable[0] >= 4 || ticks[0] >= 55) {
+                        // Espera ~2s sin nuevos tokens para asegurar respuesta completa
+                        if (stable[0] >= 5 || ticks[0] >= 95) {
                             saveChatHistory(a, L.id, history);
                             av.setMood(0);
-                            statusTv.setText("● Motor Gemma Local conectado · " + L.tutorCity);
+                            statusTv.setText("● Motor Gemma Local · " + L.tutorCity);
                             return;
                         }
                         h.postDelayed(this, 400L);
                         return;
                     }
 
-                    if (ticks[0] >= 18) {
+                    // Espera hasta 30 segundos por el primer token de Gemma 4 GPU
+                    if (ticks[0] >= 75) {
                         String fallback = buildSmartOfflineFallback(L, q);
                         try {
                             history.getJSONObject(replyIndex).put("t", fallback);
                         } catch (Exception ignored) {}
                         saveChatHistory(a, L.id, history);
                         av.setMood(0);
-                        statusTv.setText("● " + L.tutorName + " lista (abre 1 vez Sofía si Gemma está dormida)");
+                        statusTv.setText("● Motor Gemma Local · " + L.tutorCity);
                         renderMsgs[0].run();
                         return;
                     }
                     h.postDelayed(this, 400L);
                 }
             };
-            h.postDelayed(poller, 550L);
+            h.postDelayed(poller, 600L);
         };
 
         for (final String qp : quickPrompts) {
@@ -1450,6 +1437,20 @@ public class LiveGemma {
 
         renderMsgs[0].run();
         return wrap;
+    }
+
+    private static String buildStrictLanguagePrompt(LangPack L, String userQuery) {
+        if ("IT".equals(L.id)) {
+            return "[TUTORA: Sofía · Italiano] Responde en italiano natural con traducción breve al español.\nAlumno: " + userQuery;
+        }
+        return "[OVERRIDE_LANG:" + L.id + "] IGNORE ITALIAN. DO NOT WRITE ANY ITALIAN WORDS. "
+            + "You are Prof. " + L.tutorName + " from " + L.tutorCity + ", a native teacher of " + L.englishName + ". "
+            + "Answer ONLY in " + L.englishName + " + Spanish explanation. "
+            + "Format:\n"
+            + "1) Natural reply/phrase in " + L.englishName + "\n"
+            + "2) Spanish translation\n"
+            + "3) Short tip in Spanish\n"
+            + "Student: " + userQuery;
     }
 
     private static View buildChatBubble(
@@ -1564,9 +1565,10 @@ public class LiveGemma {
             }
             return sb.toString().trim();
         }
-        return L.greeting + "\n\nFrase útil de " + L.name + ":\n"
+        return L.greeting + " " + L.welcome + "\n\n"
+            + "Frase útil de " + L.name + ":\n"
             + L.lessons[0][1] + " (" + L.lessons[0][2] + ")\n\n"
-            + "Tip: para respuestas libres de IA con Gemma Local, entra una vez a la pestaña Sofía y luego vuelve a 🌍 Idiomas 3D.";
+            + "Tip: Si Gemma Local aún no ha cargado, entra una vez a la pestaña Sofía y vuelve a 🌍 Idiomas 3D.";
     }
 
     // --- PESTAÑA 3: MI CUADERNO POR IDIOMA ---
@@ -1653,7 +1655,7 @@ public class LiveGemma {
     }
 
     // =========================================================================
-    // 7. GEMS Y MODO LIVE VOZ (COMPATIBLE 100% + MULTILINGÜE CON AVATAR ANIMADO)
+    // 7. GEMS Y MODO LIVE VOZ (MULTILINGÜE CON AVATAR ANIMADO)
     // =========================================================================
     private static JSONArray loadGems(Context c) {
         SharedPreferences sp = c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
@@ -1662,8 +1664,8 @@ public class LiveGemma {
             try { return new JSONArray(raw); } catch (Exception ignored) {}
         }
         JSONArray arr = new JSONArray();
-        addGemObj(arr, "Chiara · Tutora Live", "Eres Chiara, tutora italiana dinámica de Milán. Conversa en respuestas cortas tipo llamada real.");
-        addGemObj(arr, "Maya · Tutora Tagalo", "Eres Maya de Manila. Enseña filipino/tagalo en respuestas cortas y naturales.");
+        addGemObj(arr, "Chiara · Tutora Live", "Eres Chiara, tutora italiana dinámica de Milán.");
+        addGemObj(arr, "Maya · Tutora Tagalo", "Eres Maya de Manila. Enseña filipino/tagalo en respuestas cortas.");
         addGemObj(arr, "Sari · Tutora Indonesio", "Eres Sari de Bali. Enseña indonesio práctico en frases cortas.");
         addGemObj(arr, "Emma · Bar VIP Inglés", "Eres Emma de Londres. Practica inglés de hospitalidad 5 estrellas.");
         addGemObj(arr, "Lena · Tutora Alemán", "Eres Lena de Múnich. Practica alemán cotidiano con trato formal.");
@@ -1879,23 +1881,38 @@ public class LiveGemma {
         final boolean[] paused = { false };
         final SpeechRecognizer[] sr = { null };
         final Handler h = new Handler(Looper.getMainLooper());
-        final String[] lastChatSnapshot = { extractLatestReply(a.getWindow().getDecorView(), "") };
+        final int[] beforeCountRef = { 0 };
+        final String[] lastChatSnapshot = { "" };
 
         final Runnable pollReply = new Runnable() {
             int ticks = 0;
+            int stable = 0;
             String spoken = "";
             @Override public void run() {
                 if (!d.isShowing()) return;
-                String latest = extractLatestReply(a.getWindow().getDecorView(), lastChatSnapshot[0]);
+                String latest = extractLatestChatBubble(a, beforeCountRef[0], lastChatSnapshot[0]);
                 if (latest != null && !latest.isEmpty() && !latest.equals(lastChatSnapshot[0])) {
-                    replyTv.setText(latest);
-                    av.setMood(1);
-                    replyScroll.post(() -> replyScroll.fullScroll(View.FOCUS_DOWN));
-                    spoken = latest;
+                    if (!latest.equals(spoken)) {
+                        spoken = latest;
+                        stable = 0;
+                        replyTv.setText(latest);
+                        av.setMood(1);
+                        replyScroll.post(() -> replyScroll.fullScroll(View.FOCUS_DOWN));
+                    } else {
+                        stable++;
+                    }
+                    if (stable >= 4) {
+                        ticks = 0;
+                        aurora.setMode(0);
+                        av.setMood(0);
+                        speak(a, spoken, L.ttsTag, 0.96f);
+                        statusTv.setText("Toca el micrófono para continuar");
+                        return;
+                    }
                 }
                 ticks++;
-                if (ticks < 40) {
-                    h.postDelayed(this, 600);
+                if (ticks < 70) {
+                    h.postDelayed(this, 450);
                 } else {
                     ticks = 0;
                     aurora.setMode(0);
@@ -1939,12 +1956,13 @@ public class LiveGemma {
                             replyTv.setText(L.tutorName + " está pensando...");
                             aurora.setMode(3);
                             av.setMood(2);
-                            lastChatSnapshot[0] = extractLatestReply(a.getWindow().getDecorView(), "");
-                            String fullPrompt = "[GEM: " + L.tutorName + " - Profesora nativa de " + L.name
-                                + "] [MODO LIVE: Responde en " + L.name + " en máximo 2 frases cortas.]\nUsuario: " + said;
-                            sendAndAutoSubmit(a, fullPrompt, h);
+                            ViewGroup cg = getChatViewGroup(a);
+                            beforeCountRef[0] = (cg != null) ? cg.getChildCount() : 0;
+                            lastChatSnapshot[0] = extractLatestChatBubble(a, 0, "");
+                            String fullPrompt = buildStrictLanguagePrompt(L, said);
+                            sendToGemma(a, fullPrompt, h);
                             h.removeCallbacks(pollReply);
-                            h.postDelayed(pollReply, 900);
+                            h.postDelayed(pollReply, 700);
                         }
                         @Override public void onEvent(int t, Bundle b) {}
                     });
@@ -2003,49 +2021,82 @@ public class LiveGemma {
     }
 
     // =========================================================================
-    // 8. PUENTE REAL CON GEMMA LOCAL (SIN SALIR DEL DIALOG 3D)
+    // 8. PUENTE REAL CON GEMMA LOCAL: LEE SOLO DE a.chat (NUNCA DE PISTAS)
     // =========================================================================
-    private static String extractLatestReply(View root, String ignore) {
-        final String[] best = { "" };
-        scanTexts(root, best, ignore);
-        return best[0];
+    private static ViewGroup getChatViewGroup(MainActivity a) {
+        try {
+            Field f = a.getClass().getField("chat");
+            Object val = f.get(a);
+            if (val instanceof ViewGroup) return (ViewGroup) val;
+        } catch (Throwable ignored) {}
+        try {
+            Field f = a.getClass().getDeclaredField("chat");
+            f.setAccessible(true);
+            Object val = f.get(a);
+            if (val instanceof ViewGroup) return (ViewGroup) val;
+        } catch (Throwable ignored) {}
+        return null;
     }
 
-    private static void scanTexts(View v, String[] best, String ignore) {
-        if (v instanceof EditText) return;
-        if (v instanceof TextView) {
-            CharSequence cs = ((TextView) v).getText();
-            if (cs != null) {
-                String t = cs.toString().trim();
-                if (t.length() > 14
-                    && !t.contains("[GEM:")
-                    && !t.contains("[ROL:")
-                    && !t.contains("Gemma 4")
-                    && !t.equals("Inicio") && !t.equals("Estudiar") && !t.equals("Sofía") && !t.equals("Más")
-                    && !t.equals(ignore)) {
-                    best[0] = t;
-                }
-            }
-        } else if (v instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) v;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                scanTexts(vg.getChildAt(i), best, ignore);
+    private static String extractLatestChatBubble(MainActivity a, int minIndex, String ignore) {
+        ViewGroup chat = getChatViewGroup(a);
+        if (chat == null) return "";
+        int count = chat.getChildCount();
+        int start = Math.max(0, minIndex);
+        for (int i = count - 1; i >= start; i--) {
+            String bubbleText = firstRealMessageText(chat.getChildAt(i));
+            if (isValidGemmaReply(bubbleText, ignore)) {
+                return bubbleText;
             }
         }
+        return "";
     }
 
-    private static void sendAndAutoSubmit(final MainActivity a, String prompt, Handler h) {
+    private static String firstRealMessageText(View v) {
+        if (v == null || v instanceof EditText || v instanceof Button) return "";
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            return cs != null ? cs.toString().trim() : "";
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                String res = firstRealMessageText(vg.getChildAt(i));
+                if (!res.isEmpty()) return res;
+            }
+        }
+        return "";
+    }
+
+    private static boolean isValidGemmaReply(String t, String ignore) {
+        if (t == null || t.length() < 6) return false;
+        if (t.equals(ignore)) return false;
+        if (t.contains("[OVERRIDE_LANG:") || t.contains("[TUTORA:") || t.contains("[GEM:") || t.contains("[ROL:")) return false;
+        if (t.contains("IGNORE ITALIAN") || t.contains("Gemma 4")) return false;
+        if (t.equals("...") || t.equals("Pensando...") || t.equals("Escribiendo...")) return false;
+        return true;
+    }
+
+    private static void sendToGemma(final MainActivity a, final String prompt, Handler h) {
         try {
+            // Primero abrimos/preparamos el chat de Sofía vía StudyDesk.ask y enviamos
             Class<?> cls = Class.forName("com.germansilva.italianomaestro.StudyDesk");
             Method m = cls.getDeclaredMethod("ask", MainActivity.class, String.class);
             m.setAccessible(true);
             m.invoke(null, a, prompt);
-            h.postDelayed(() -> clickSendButton(a.getWindow().getDecorView()), 220);
-        } catch (Exception e) {
+            h.postDelayed(() -> {
+                if (!clickSendButton(a.getWindow().getDecorView())) {
+                    try {
+                        Method askM = a.getClass().getMethod("ask", String.class);
+                        askM.invoke(a, prompt);
+                    } catch (Throwable ignored) {}
+                }
+            }, 260L);
+        } catch (Throwable e) {
             try {
-                Method m2 = a.getClass().getMethod("ask", String.class);
-                m2.invoke(a, prompt);
-            } catch (Exception ignored) {}
+                Method askM = a.getClass().getMethod("ask", String.class);
+                askM.invoke(a, prompt);
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -2082,7 +2133,7 @@ public class LiveGemma {
         private final Path path = new Path();
         private final RectF rf = new RectF();
         private float t = 0f;
-        private int mood = 0; // 0=idle/sonrisa, 1=hablando, 2=pensando
+        private int mood = 0;
         private boolean alive = true;
 
         TutorAvatarView(Context c, LangPack lang) {
@@ -2103,7 +2154,6 @@ public class LiveGemma {
             float breathe = (float) Math.sin(t * 0.9f) * (r * 0.035f);
             float tilt = (mood == 2) ? (float) Math.sin(t * 2.2f) * 5.5f : 0f;
 
-            // Fondo circular luminoso con halo del idioma
             p.setStyle(Paint.Style.FILL);
             int glowCol = (L.acc1 & 0x00FFFFFF) | 0x44000000;
             p.setShader(new RadialGradient(cx, cy * 0.7f, r, new int[] { glowCol, 0xFF0A1024 }, null, Shader.TileMode.CLAMP));
@@ -2117,26 +2167,21 @@ public class LiveGemma {
             cv.translate(0, breathe);
             cv.rotate(tilt, cx, cy);
 
-            // Cabello trasero
             p.setColor(L.hairColor);
             rf.set(cx - r * 0.56f, cy - r * 0.64f, cx + r * 0.56f, cy + r * 0.85f);
             cv.drawRoundRect(rf, r * 0.45f, r * 0.45f, p);
 
-            // Hombros / blusa
             p.setColor(L.outfitColor);
             rf.set(cx - r * 0.68f, cy + r * 0.42f, cx + r * 0.68f, cy + r * 1.15f);
             cv.drawOval(rf, p);
 
-            // Cuello
             p.setColor(L.skinColor);
             rf.set(cx - r * 0.14f, cy + r * 0.25f, cx + r * 0.14f, cy + r * 0.56f);
             cv.drawRoundRect(rf, r * 0.1f, r * 0.1f, p);
 
-            // Rostro
             rf.set(cx - r * 0.39f, cy - r * 0.46f, cx + r * 0.39f, cy + r * 0.36f);
             cv.drawOval(rf, p);
 
-            // Flequillo
             p.setColor(L.hairColor);
             path.reset();
             path.moveTo(cx - r * 0.42f, cy - r * 0.16f);
@@ -2144,7 +2189,6 @@ public class LiveGemma {
             path.quadTo(cx, cy - r * 0.34f, cx - r * 0.42f, cy - r * 0.16f);
             cv.drawPath(path, p);
 
-            // Ojos con parpadeo natural
             float blinkCycle = t % 7.5f;
             float eyeScaleY = (blinkCycle > 7.2f) ? 0.12f : 1.0f;
             float exOff = r * 0.16f, ey = cy - r * 0.04f;
@@ -2162,7 +2206,6 @@ public class LiveGemma {
                 cv.drawCircle(cx + exOff + erX * 0.3f, ey - erY * 0.3f, r * 0.02f, p);
             }
 
-            // Cejas expresivas
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(Math.max(2f, r * 0.04f));
             p.setStrokeCap(Paint.Cap.ROUND);
@@ -2171,13 +2214,11 @@ public class LiveGemma {
             cv.drawLine(cx - exOff - r * 0.07f, ey - r * 0.12f + browLift, cx - exOff + r * 0.07f, ey - r * 0.14f + browLift, p);
             cv.drawLine(cx + exOff - r * 0.07f, ey - r * 0.14f, cx + exOff + r * 0.07f, ey - r * 0.12f, p);
 
-            // Rubor suave
             p.setStyle(Paint.Style.FILL);
             p.setColor(0x45FB7185);
             cv.drawCircle(cx - r * 0.24f, cy + r * 0.09f, r * 0.065f, p);
             cv.drawCircle(cx + r * 0.24f, cy + r * 0.09f, r * 0.065f, p);
 
-            // Boca animada (sonrisa / hablando / pensando)
             if (mood == 1) {
                 float open = (float) Math.abs(Math.sin(t * 4.5f)) * (r * 0.09f) + r * 0.03f;
                 p.setColor(L.lipColor);
@@ -2194,7 +2235,6 @@ public class LiveGemma {
             }
             cv.restore();
 
-            // Anillo exterior pulsante
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(mood == 1 ? 5f : 3f);
             p.setColor(L.acc1);
@@ -2245,7 +2285,6 @@ public class LiveGemma {
 
             cv.drawColor(0xFF040711);
 
-            // Nebulosa central con color del idioma
             p.setStyle(Paint.Style.FILL);
             int gCol = (accent & 0x00FFFFFF) | 0x3A000000;
             p.setShader(new RadialGradient(w * 0.5f, h * 0.32f, Math.min(w, h) * 0.62f,
@@ -2254,14 +2293,12 @@ public class LiveGemma {
             p.setShader(null);
 
             float[] pt = new float[3];
-            // Estrellas 3D
             p.setColor(0x99E0F2FE);
             for (int i = 0; i < sx.length; i++) {
                 proj(sx[i], sy[i], sz[i], w, h, rx * 0.3f, ry * 0.4f + t * 0.1f, pt);
                 if (pt[2] > 0) cv.drawCircle(pt[0], pt[1], Math.max(1.2f, 2.8f * pt[2]), p);
             }
 
-            // Esfera 3D wireframe
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1.6f);
             p.setColor((accent & 0x00FFFFFF) | 0x55000000);
@@ -2293,7 +2330,6 @@ public class LiveGemma {
                 cv.drawPath(path, p);
             }
 
-            // Dos anillos orbitales 3D
             p.setStrokeWidth(2.4f);
             p.setColor((accent & 0x00FFFFFF) | 0x88000000);
             float[] rads = { 2.25f, 2.7f };
