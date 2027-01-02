@@ -11,7 +11,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "17"}
-      - name: Recuperar zip original y descomprimir
+      - name: Descomprimir, aplicar LiveGemma y conectar inicio 3D
         run: |
           if [ ! -f parlora_551_ligero.zip.zip ] && [ ! -f parlora_551_ligero.zip ]; then
             git checkout a247086 -- parlora_551_ligero.zip.zip
@@ -21,6 +21,29 @@ jobs:
           if [ -f overrides/LiveGemma.java ]; then
             cp -v overrides/LiveGemma.java build551/src/com/germansilva/italianomaestro/
           fi
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          p = Path('build551/src/com/germansilva/italianomaestro/MainActivity.java')
+          s = p.read_text(encoding='utf-8')
+          hook = (
+              ' new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed('
+              'new Runnable(){public void run(){try{'
+              'android.view.ViewGroup r=(android.view.ViewGroup)findViewById(android.R.id.content);'
+              'if(r!=null&&r.findViewWithTag("lg_bar")==null){'
+              'android.view.View bar=LiveGemma.buildFloatingBar(MainActivity.this);'
+              'bar.setTag("lg_bar");'
+              'android.widget.FrameLayout.LayoutParams lp=new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL);'
+              'lp.topMargin=96;r.addView(bar,lp);}'
+              '}catch(Throwable ignored){}}},450L);'
+          )
+          if 'LiveGemma.buildFloatingBar' not in s:
+              s2, n = re.subn(r'(super\.onCreate\s*\([^;]*\)\s*;)', r'\1' + hook, s, count=1)
+              assert n == 1, 'No se encontro super.onCreate en MainActivity.java'
+              p.write_text(s2, encoding='utf-8')
+              print('Hook LiveGemma inyectado en MainActivity.java OK')
+          PY
       - name: Descargar APK base y llave fija
         env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
         run: gh release download Base --pattern "*.apk" -D . && (gh release download Base --pattern "impara.jks" -D . || (keytool -genkeypair -v -keystore impara.jks -alias impara -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Impara,O=GermanSilva,C=HN" && gh release upload Base impara.jks))
