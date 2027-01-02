@@ -25,24 +25,44 @@ jobs:
           import re
           from pathlib import Path
 
-          p = Path('build551/src/com/germansilva/italianomaestro/MainActivity.java')
-          s = p.read_text(encoding='utf-8')
-          hook = (
-              ' new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed('
-              'new Runnable(){public void run(){try{'
-              'android.view.ViewGroup r=(android.view.ViewGroup)findViewById(android.R.id.content);'
-              'if(r!=null&&r.findViewWithTag("lg_bar")==null){'
-              'android.view.View bar=LiveGemma.buildFloatingBar(MainActivity.this);'
-              'bar.setTag("lg_bar");'
-              'android.widget.FrameLayout.LayoutParams lp=new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL);'
-              'lp.topMargin=96;r.addView(bar,lp);}'
-              '}catch(Throwable ignored){}}},450L);'
-          )
-          if 'LiveGemma.buildFloatingBar' not in s:
-              s2, n = re.subn(r'(super\.onCreate\s*\([^;]*\)\s*;)', r'\1' + hook, s, count=1)
-              assert n == 1, 'No se encontro super.onCreate en MainActivity.java'
-              p.write_text(s2, encoding='utf-8')
-              print('Hook LiveGemma inyectado en MainActivity.java OK')
+          src = Path('build551/src/com/germansilva/italianomaestro')
+          pat = re.compile(r'(static\s+[^{};=]+\(\s*(?:final\s+)?MainActivity\s+(\w+)[^)]*\)\s*(?:throws\s+[^{]+)?\{)')
+
+          def make_hook(var):
+              return (
+                  f' try{{final MainActivity _lgA={var};'
+                  f'if(_lgA!=null&&_lgA.getWindow()!=null){{'
+                  f'final android.view.View _lgR=_lgA.getWindow().getDecorView().findViewById(android.R.id.content);'
+                  f'if(_lgR instanceof android.view.ViewGroup&&_lgR.findViewWithTag("lg_bar")==null){{'
+                  f'_lgR.post(new Runnable(){{public void run(){{try{{'
+                  f'android.view.ViewGroup _r=(android.view.ViewGroup)_lgR;'
+                  f'if(_r.findViewWithTag("lg_bar")==null){{'
+                  f'android.view.View _b=LiveGemma.buildFloatingBar(_lgA);_b.setTag("lg_bar");'
+                  f'android.widget.FrameLayout.LayoutParams _lp=new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL);'
+                  f'_lp.topMargin=96;_r.addView(_b,_lp);}}'
+                  f'}}catch(Throwable _e){{}}}}}});}}}}}}catch(Throwable _e){{}} '
+              )
+
+          priority = ['ButtonStudio.java', 'SofiaGlass.java', 'WallStyle.java', 'StudyDesk.java', 'ChatBubbles.java', 'DeskUI.java']
+          files = [src / n for n in priority if (src / n).exists()]
+          files += [p for p in sorted(src.glob('*.java')) if p.name != 'LiveGemma.java' and p not in files]
+
+          injected = 0
+          for p in files:
+              txt = p.read_text(encoding='utf-8')
+              if 'LiveGemma.buildFloatingBar' in txt:
+                  continue
+              m = pat.search(txt)
+              if m:
+                  var = m.group(2)
+                  txt2 = txt[:m.end()] + make_hook(var) + txt[m.end():]
+                  p.write_text(txt2, encoding='utf-8')
+                  print(f'Hook inyectado en {p.name} (param={var})')
+                  injected += 1
+                  if injected >= 3:
+                      break
+          print(f'Total archivos conectados: {injected}')
+          assert injected > 0, 'No se encontro ningun punto de entrada con MainActivity'
           PY
       - name: Descargar APK base y llave fija
         env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
