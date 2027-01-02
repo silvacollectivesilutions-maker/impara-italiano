@@ -7,13 +7,20 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: "17"}
-      - name: Descomprimir codigo y aplicar mejoras
+      - name: Recuperar zip original y descomprimir
         run: |
-          unzip -o parlora_551_ligero.zip
+          if [ ! -f parlora_551_ligero.zip.zip ] && [ ! -f parlora_551_ligero.zip ]; then
+            git checkout a247086 -- parlora_551_ligero.zip.zip
+          fi
+          unzip -o parlora_551_ligero.zip*
           mkdir -p build551/src/com/germansilva/italianomaestro
-          cp -rv overrides/* build551/src/com/germansilva/italianomaestro/
+          if [ -f overrides/LiveGemma.java ]; then
+            cp -v overrides/LiveGemma.java build551/src/com/germansilva/italianomaestro/
+          fi
       - name: Descargar APK base y llave fija
         env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
         run: gh release download Base --pattern "*.apk" -D . && (gh release download Base --pattern "impara.jks" -D . || (keytool -genkeypair -v -keystore impara.jks -alias impara -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Impara,O=GermanSilva,C=HN" && gh release upload Base impara.jks))
