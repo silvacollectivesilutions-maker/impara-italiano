@@ -14,9 +14,6 @@ jobs:
           unzip -o parlora_551_ligero.zip
           mkdir -p build551/src/com/germansilva/italianomaestro
           cp -rv overrides/* build551/src/com/germansilva/italianomaestro/
-          rm -f build551/src/com/germansilva/italianomaestro/ImparaExtras.java
-          rm -rf build551/src/com/germansilva/italianomaestro/overrides
-          python3 -c "import re; from pathlib import Path; d=Path('build551/src/com/germansilva/italianomaestro'); rx=re.compile(r'(static\s+[^{\n]+\(\s*MainActivity\s+(\w+)[^)]*\)[^{;\n]*\{)'); [p.write_text(rx.sub(r'\1 ImparaSuperApp.attachStudioFab(\2);', p.read_text(errors='ignore'), count=1)) for p in d.glob('*.java') if p.name not in ('ImparaSuperApp.java','ImparaOfflineAcademy.java','ChatBubbles.java') and 'ImparaSuperApp.attachStudioFab' not in p.read_text(errors='ignore')]"
       - name: Descargar APK base y llave fija
         env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
         run: gh release download Base --pattern "*.apk" -D . && (gh release download Base --pattern "impara.jks" -D . || (keytool -genkeypair -v -keystore impara.jks -alias impara -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Impara,O=GermanSilva,C=HN" && gh release upload Base impara.jks))
