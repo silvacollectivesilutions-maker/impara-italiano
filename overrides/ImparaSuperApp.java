@@ -20,6 +20,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -91,6 +92,16 @@ public final class ImparaSuperApp {
         }
       } catch (Throwable ignored) {}
     });
+  }
+
+  private static void setFabVisible(MainActivity a, boolean visible) {
+    try {
+      View rootView = a.getWindow().getDecorView().findViewById(android.R.id.content);
+      if (rootView instanceof ViewGroup) {
+        View fab = rootView.findViewWithTag(FAB_TAG);
+        if (fab != null) fab.setVisibility(visible ? View.VISIBLE : View.GONE);
+      }
+    } catch (Throwable ignored) {}
   }
 
   public static void recordActivity(MainActivity a, int xp) {
@@ -272,8 +283,23 @@ public final class ImparaSuperApp {
     } catch (Throwable ignored) {}
   }
 
+  private static TextView findFirstMessageText(View v) {
+    if (v == null) return null;
+    if (v instanceof TextView && !(v instanceof Button)) {
+      return (TextView) v;
+    }
+    if (v instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) {
+        TextView t = findFirstMessageText(g.getChildAt(i));
+        if (t != null) return t;
+      }
+    }
+    return null;
+  }
+
   // =========================================================================
-  // 2. VENTANA FULLSCREEN PARLORA 3D (WEBVIEW + PUENTE NATIVO + GEMMA LOCAL)
+  // 2. VENTANA FULLSCREEN PARLORA 3D (WEBVIEW + GEMMA INLINE SIN SALIR DEL CHAT)
   // =========================================================================
 
   public static void openParlora3D(MainActivity a) {
@@ -283,6 +309,8 @@ public final class ImparaSuperApp {
         View rootView = a.getWindow().getDecorView().findViewById(android.R.id.content);
         if (!(rootView instanceof ViewGroup)) return;
         ViewGroup root = (ViewGroup) rootView;
+        setFabVisible(a, false);
+
         View existing = root.findViewWithTag(OVERLAY_TAG);
         if (existing != null) {
           existing.setVisibility(View.VISIBLE);
@@ -305,7 +333,7 @@ public final class ImparaSuperApp {
         ws.setDatabaseEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
         wv.setWebChromeClient(new WebChromeClient());
-        wv.addJavascriptInterface(new StudioBridge(a, wrap), "AndroidStudio");
+        wv.addJavascriptInterface(new StudioBridge(a, wrap, wv), "AndroidStudio");
         wv.loadDataWithBaseURL("https://parlora.local/", buildStudioHtml(), "text/html", "UTF-8", null);
 
         wrap.addView(wv, new FrameLayout.LayoutParams(-1, -1));
@@ -319,10 +347,13 @@ public final class ImparaSuperApp {
   private static final class StudioBridge {
     private final MainActivity a;
     private final View overlay;
+    private final WebView wv;
+    private int gemmaReqSeq = 0;
 
-    StudioBridge(MainActivity a, View overlay) {
+    StudioBridge(MainActivity a, View overlay, WebView wv) {
       this.a = a;
       this.overlay = overlay;
+      this.wv = wv;
     }
 
     @JavascriptInterface
@@ -381,23 +412,106 @@ public final class ImparaSuperApp {
       return LanguageEngines.askEngineJson(langCode, query);
     }
 
+    /**
+     * Consulta a Gemma Local EN SEGUNDO PLANO y transmite la respuesta
+     * directamente a la burbuja de la tutora en PARLORA 3D SIN cerrar la pantalla.
+     * Si Gemma no responde en 3.6s, entrega automaticamente la respuesta del motor del idioma.
+     */
     @JavascriptInterface
-    public void askGemma(String langCode, String query) {
+    public void askGemmaInline(String langCode, String query, int msgIdx) {
+      final int reqId = ++gemmaReqSeq;
       final String prompt = LanguageEngines.buildGemmaPrompt(langCode, query);
+
       UI.post(() -> {
         try {
-          overlay.setVisibility(View.GONE);
+          final int beforeCount = (a.chat != null) ? a.chat.getChildCount() : -1;
           a.ask(prompt);
-          a.toast("Enviado a Gemma Local · Toca 3D para volver");
+
+          final String[] lastText = { "" };
+          final int[] stableTicks = { 0 };
+          final int[] totalTicks = { 0 };
+
+          Runnable poller = new Runnable() {
+            @Override
+            public void run() {
+              if (reqId != gemmaReqSeq) return;
+              totalTicks[0]++;
+              String candidate = "";
+
+              try {
+                if (a.chat != null && beforeCount >= 0 && a.chat.getChildCount() > beforeCount) {
+                  // Recorremos desde el mas reciente hacia atras buscando el texto de Gemma (distinto al prompt)
+                  for (int i = a.chat.getChildCount() - 1; i >= beforeCount; i--) {
+                    TextView tv = findFirstMessageText(a.chat.getChildAt(i));
+                    if (tv != null) {
+                      String t = tv.getText() != null ? tv.getText().toString().trim() : "";
+                      if (!t.isEmpty() && !t.equals(prompt) && !t.startsWith("[ROL EXCLUSIVO:")) {
+                        candidate = t;
+                        break;
+                      }
+                    }
+                  }
+                }
+              } catch (Throwable ignored) {}
+
+              if (!candidate.isEmpty()) {
+                if (!candidate.equals(lastText[0])) {
+                  lastText[0] = candidate;
+                  stableTicks[0] = 0;
+                  pushGemmaUpdate(langCode, msgIdx, candidate, false);
+                } else {
+                  stableTicks[0]++;
+                }
+                // Si llevo 1.5s sin nuevos tokens o 15s maximo, cerramos stream
+                if (stableTicks[0] >= 5 || totalTicks[0] >= 50) {
+                  pushGemmaUpdate(langCode, msgIdx, lastText[0], true);
+                  return;
+                }
+                UI.postDelayed(this, 300L);
+                return;
+              }
+
+              // Si en 3.6s Gemma no devolvio nada (ej. app estaba en pestana Inicio), usamos motor dedicado
+              if (totalTicks[0] >= 12) {
+                String fallbackJson = LanguageEngines.askEngineJson(langCode, query);
+                pushFallbackToWeb(langCode, msgIdx, fallbackJson);
+                return;
+              }
+              UI.postDelayed(this, 300L);
+            }
+          };
+          UI.postDelayed(poller, 350L);
         } catch (Throwable t) {
-          a.toast("Gemma no disponible en este momento");
+          String fallbackJson = LanguageEngines.askEngineJson(langCode, query);
+          pushFallbackToWeb(langCode, msgIdx, fallbackJson);
         }
       });
     }
 
+    private void pushGemmaUpdate(String langCode, int msgIdx, String text, boolean done) {
+      try {
+        String js = "window.onGemmaReply&&window.onGemmaReply("
+          + JSONObject.quote(langCode) + "," + msgIdx + ","
+          + JSONObject.quote(text) + "," + done + ");";
+        wv.evaluateJavascript(js, null);
+      } catch (Throwable ignored) {}
+    }
+
+    private void pushFallbackToWeb(String langCode, int msgIdx, String fallbackJson) {
+      try {
+        String js = "window.onGemmaFallback&&window.onGemmaFallback("
+          + JSONObject.quote(langCode) + "," + msgIdx + ","
+          + JSONObject.quote(fallbackJson) + ");";
+        wv.evaluateJavascript(js, null);
+      } catch (Throwable ignored) {}
+    }
+
     @JavascriptInterface
     public void closeToSofia() {
-      UI.post(() -> overlay.setVisibility(View.GONE));
+      UI.post(() -> {
+        overlay.setVisibility(View.GONE);
+        setFabVisible(a, true);
+      });
     }
 
     @JavascriptInterface
@@ -407,7 +521,7 @@ public final class ImparaSuperApp {
   }
 
   // =========================================================================
-  // 3. OCHO MOTORES INDEPENDIENTES POR IDIOMA (INTEGRADOS EN ESTE MISMO ARCHIVO)
+  // 3. OCHO MOTORES INDEPENDIENTES POR IDIOMA
   // =========================================================================
 
   private static final class LanguageEngines {
@@ -481,7 +595,7 @@ public final class ImparaSuperApp {
     }
 
     private static final String[][] CORE = {
-      {"hola|saludo|saludar|hey|buenas",
+      {"hola|saludo|saludar|hey|buenas|ola",
         "Kumusta ka! Maligayang pagdating!", "Halo! Apa kabar?", "Ciao! Come stai?", "Hello! How are you?",
         "Hallo! Wie geht es dir?", "Bonjour ! Comment ca va ?", "Ola! Tudo bem?", "Hola! Como estas?",
         "Hola / Saludo", "Saludo natural para abrir cualquier conversacion."},
@@ -654,9 +768,9 @@ public final class ImparaSuperApp {
           }
         }
 
-        out.put("phrase", "");
-        out.put("tr", E.teacherName + " (" + E.engineTag + ") necesita Gemma Local para esta pregunta libre.");
-        out.put("exp", "Activa el boton «🧠 Gemma Directo» arriba o toca «🧠 Enviar a Gemma» abajo para que responda cualquier tema en " + E.langName + ".");
+        out.put("phrase", E.teacherName + " (" + E.langName + ")");
+        out.put("tr", "Para preguntas muy abiertas, abre una vez la pestana Sofia (🇮🇹) para inicializar Gemma Local y vuelve a 3D.");
+        out.put("exp", "Mientras tanto puedes preguntarme saludos, buenos dias, gracias, hielo, cuenta, gramatica, numeros, amor o slang en " + E.langName + ".");
         out.put("found", false);
         return out.toString();
       } catch (Throwable t) {
@@ -685,7 +799,7 @@ public final class ImparaSuperApp {
   }
 
   // =========================================================================
-  // 4. INTERFAZ HTML/CSS/JS COMPLETA (FONDO 3D + 8 TUTORAS ANIMADAS + BOTONES 3D)
+  // 4. INTERFAZ HTML/CSS/JS COMPLETA (FONDO 3D + 8 TUTORAS INLINE + BOTONES 3D)
   // =========================================================================
 
   private static String buildStudioHtml() {
@@ -704,7 +818,6 @@ public final class ImparaSuperApp {
     h.append(".bttl{font-size:11.5px;font-weight:900;letter-spacing:1.2px;text-transform:uppercase;line-height:1.1}");
     h.append(".xpb{font-size:9.5px;font-weight:700;color:var(--acc);margin-top:2px}");
     h.append(".sp{flex:1}");
-    // Botones y tarjetas 3D con volumen realista
     h.append(".g3d{background:linear-gradient(155deg,rgba(32,46,80,.9),rgba(12,18,36,.96) 65%,rgba(6,10,22,.98));border:1px solid rgba(255,255,255,.18);box-shadow:0 4px 0 rgba(2,5,14,.92),0 12px 26px rgba(0,0,0,.55),inset 0 1.5px 1px rgba(255,255,255,.22),inset 0 -2px 4px rgba(0,0,0,.5);color:var(--ink);transition:transform .12s ease,box-shadow .12s ease}");
     h.append(".g3d:active{transform:translateY(2px) scale(.985);box-shadow:0 1px 0 rgba(2,5,14,.95),0 5px 12px rgba(0,0,0,.5)}");
     h.append(".b3d{position:relative;overflow:hidden;background:linear-gradient(180deg,var(--acc) 0%,var(--acc2) 100%);color:#040711;font-weight:900;border:1px solid rgba(255,255,255,.55);box-shadow:0 4px 0 rgba(4,12,28,.88),0 10px 22px var(--glow),inset 0 2px 2px rgba(255,255,255,.68),inset 0 -3px 5px rgba(0,0,0,.32);cursor:pointer;transition:transform .12s ease,box-shadow .12s ease}");
@@ -727,7 +840,6 @@ public final class ImparaSuperApp {
     h.append(".ric{width:40px;height:40px;border-radius:13px;background:rgba(255,255,255,.09);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}");
     h.append(".abtn{padding:10px 12px;border-radius:14px;font-size:11.5px;font-weight:900;text-align:center;cursor:pointer;border:none}");
     h.append(".wf{width:100%}");
-    // Barra inferior 3D tactil realista (6 teclas de cristal metalico)
     h.append(".dock{padding:9px 7px 12px;background:linear-gradient(180deg,rgba(14,22,42,.95),rgba(4,7,17,.99));border-top:1px solid rgba(255,255,255,.22);box-shadow:0 -12px 30px rgba(0,0,0,.78),inset 0 1px 0 rgba(255,255,255,.16);display:grid;grid-template-columns:repeat(6,1fr);gap:6px}");
     h.append(".ntab{position:relative;overflow:hidden;padding:8px 2px 7px;border-radius:16px;border:1px solid rgba(255,255,255,.16);background:linear-gradient(180deg,rgba(40,56,92,.92) 0%,rgba(16,24,46,.96) 62%,rgba(8,13,28,1) 100%);box-shadow:0 4px 0 rgba(2,5,14,.98),0 7px 14px rgba(0,0,0,.68),inset 0 1.5px 1px rgba(255,255,255,.28),inset 0 -2px 4px rgba(0,0,0,.6);color:#cbd5e1;font-size:9px;font-weight:800;letter-spacing:.2px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;transition:transform .14s cubic-bezier(.22,1,.36,1),box-shadow .14s ease}");
     h.append(".ntab::before{content:'';position:absolute;top:1px;left:10%;right:10%;height:38%;border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,0));pointer-events:none}");
@@ -736,7 +848,6 @@ public final class ImparaSuperApp {
     h.append(".ntab.on{transform:translateY(-4px);border-color:rgba(255,255,255,.68);background:linear-gradient(180deg,var(--acc) 0%,var(--acc2) 100%);color:#040711;font-weight:900;box-shadow:0 5px 0 rgba(4,12,28,.9),0 10px 22px var(--glow),inset 0 2px 2px rgba(255,255,255,.78),inset 0 -3px 5px rgba(0,0,0,.3)}");
     h.append(".ntab.on::before{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0))}");
     h.append(".ntab.on .ic{transform:scale(1.1);filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}");
-    // 4 estilos de tarjetas nuevas
     h.append(".fsc{perspective:950px;width:100%;min-height:152px;cursor:pointer}");
     h.append(".fcd{position:relative;width:100%;min-height:152px;transform-style:preserve-3d;transition:transform .5s ease}");
     h.append(".fcd.flp{transform:rotateY(180deg)}");
@@ -752,7 +863,6 @@ public final class ImparaSuperApp {
     h.append(".cbk{font-size:13px;font-weight:700;color:#bae6fd}");
     h.append(".cnt{font-size:11px;color:#cbd5e1;margin-top:4px;line-height:1.36}");
     h.append(".maud{padding:5px 10px;border-radius:999px;border:1px solid var(--bd);background:rgba(255,255,255,.12);color:#fff;font-size:10.5px;font-weight:800;cursor:pointer}");
-    // Tutora ilustrada animada estilo Sofia + Chat
     h.append(".tstrip{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}");
     h.append(".tstrip::-webkit-scrollbar{display:none}");
     h.append(".tchip{padding:6px 11px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;cursor:pointer;border:1px solid rgba(255,255,255,.16);background:linear-gradient(180deg,rgba(36,50,84,.9),rgba(12,18,34,.96));box-shadow:0 3px 0 rgba(2,5,14,.92);color:#e2e8f0;flex-shrink:0}");
@@ -814,7 +924,6 @@ public final class ImparaSuperApp {
     h.append("<div class='mhd'><div style='min-width:0'><div id='mEy' class='ey'></div><div id='mTt' style='font-size:16px;font-weight:900;margin-top:2px'></div></div><button onclick='closeM()' class='cx'>✕</button></div>");
     h.append("<div id='mBd' class='mbd'></div><div id='mFt' class='mft'></div></div></div>");
 
-    // JAVASCRIPT
     h.append("<script>");
     h.append("var rX=0.35,rY=0,tX=0.35,tY=0,drg=false,px=0,py=0,accHex='#38bdf8';");
     h.append("var stars=[];for(var i=0;i<110;i++)stars.push({x:(Math.random()-.5)*9,y:(Math.random()-.5)*9,z:(Math.random()-.5)*7});");
@@ -834,7 +943,6 @@ public final class ImparaSuperApp {
     h.append("g.strokeStyle=accHex+'85';g.lineWidth=1.5;[2.25,2.68].forEach(function(rd,ix){g.beginPath();for(var a=0;a<=360;a+=12){var th=a*Math.PI/180,p=prj(rd*Math.cos(th),Math.sin(th*2+t)*(ix?-.4:.35),rd*Math.sin(th),w,h,rX+(ix?-.7:.7),rY*(ix?-.6:1.1));a===0?g.moveTo(p.x,p.y):g.lineTo(p.x,p.y)}g.stroke()});");
     h.append("requestAnimationFrame(fr)}requestAnimationFrame(fr)}");
 
-    // 8 Idiomas + Apariencia ilustrada de cada Tutora (estilo Sofia, sin fotos)
     h.append("var LANGS=[");
     h.append("{id:'TL',nm:'Filipino / Tagalo',sh:'Tagalo',fl:'🇵🇭',tts:'fil-PH',a1:'#38bdf8',a2:'#facc15',co:'Filipinas',tn:'Maya',skin:'#e8b594',hair:'#1e1b2e',shirt:'#0284c7',lip:'#e11d48',gr:'Kumusta ka!',wl:'Maligayang pagdating!',al:'A B K D E G H I L M N NG O P R S T U W Y',vw:'A E I O U — Igual al espanol',sy:'BA-BE-BI-BO-BU · KA-KE-KI · NGA-NGE-NGI',coL:[['Pula','Rojo'],['Asul','Azul'],['Dilaw','Amarillo'],['Berde','Verde'],['Puti','Blanco'],['Itim','Negro']],anL:[['Aso','Perro'],['Pusa','Gato'],['Ibon','Pajaro'],['Isda','Pez']],nuL:[['1','Isa'],['2','Dalawa'],['3','Tatlo'],['4','Apat'],['5','Lima'],['10','Sampu'],['20','Dalawampu'],['100','Isang daan']],maL:[['1+1=2','Isa dagdag isa ay dalawa'],['5-2=3','Lima bawas dalawa ay tatlo'],['3x4=12','Tatlo beses apat ay labindalawa']],prL:[['Ako','Yo'],['Ikaw/Ka','Tu'],['Siya','El/Ella'],['Tayo','Nosotros'],['Sila','Ellos']],gmL:[['Pasado','Kumain ako (Comi)'],['Presente','Kumakain ako (Como)'],['Futuro','Kakain ako (Comere)']],st:['Ang Bartender','Masayang nagtatrabaho si German sa barko at nakangiti sa mga bisita.','German trabaja feliz en el barco y sonrie a los huespedes.'],scL:[['Araw','Sol'],['Dagat','Mar'],['Hangin','Viento'],['Ulan','Lluvia']],cu:['Respeto con Po','Agrega po para respeto. Kuya (hermano) y Ate (hermana) generan amistad inmediata.'],lvL:[['Mahal kita','Te amo'],['Gusto kita','Me gustas'],['Ang ganda mo','Que hermosa eres'],['Namimiss kita','Te extrano']],slL:[['Tara!','Vamos!'],['Lodi!','Crack!'],['Sige!','Dale!'],['Ingat!','Cuidate!']],brL:[['Gusto mo ba ng yelo?','Quieres hielo?'],['Puwede bang patulong sa baso?','Me ayudas con los vasos?'],['Heto na po ang inumin ninyo.','Aqui tiene su bebida.']]},");
     h.append("{id:'ID',nm:'Indonesio',sh:'Indonesio',fl:'🇮🇩',tts:'id-ID',a1:'#fb7185',a2:'#f97316',co:'Indonesia',tn:'Sari',skin:'#dfa986',hair:'#191624',shirt:'#e11d48',lip:'#be123c',gr:'Apa kabar?',wl:'Selamat datang!',al:'A-Z (C suena CH, G siempre suave)',vw:'A E I O U — Limpias y directas',sy:'BA-BI-BU · CA(cha)-CI · NGA-NGI',coL:[['Merah','Rojo'],['Biru','Azul'],['Kuning','Amarillo'],['Hijau','Verde']],anL:[['Anjing','Perro'],['Kucing','Gato'],['Burung','Pajaro'],['Ikan','Pez']],nuL:[['1','Satu'],['2','Dua'],['3','Tiga'],['5','Lima'],['10','Sepuluh'],['100','Seratus']],maL:[['1+1=2','Satu tambah satu sama dengan dua'],['5-2=3','Lima kurang dua sama dengan tiga']],prL:[['Saya','Yo'],['Kamu','Tu'],['Dia','El/Ella'],['Kita','Nosotros'],['Mereka','Ellos']],gmL:[['Pasado','Saya sudah minum'],['Presente','Saya sedang minum'],['Futuro','Saya akan minum']],st:['Teman di Kapal','German bekerja di bar kapal pesiar bersama teman dari Indonesia.','German trabaja en el bar del crucero con amigos de Indonesia.'],scL:[['Matahari','Sol'],['Laut','Mar'],['Angin','Viento'],['Hujan','Lluvia']],cu:['Mas y Mbak','Llama Mas o Mbak a tus companeros y di Terima kasih banyak.'],lvL:[['Aku cinta kamu','Te amo'],['Kamu cantik sekali','Eres muy hermosa'],['Aku kangen kamu','Te extrano']],slL:[['Siap!','Listo!'],['Mantap!','Brutal!'],['Santai aja','Relajate!'],['Semangat!','Animo!']],brL:[['Mau pakai es batu?','Quiere con hielo?'],['Bisa bantu ambil gelas?','Me ayudas con vasos?'],['Ini minumannya, silakan!','Aqui esta su bebida!']]},");
@@ -861,7 +969,6 @@ public final class ImparaSuperApp {
     h.append("function goSofia(){if(window.AndroidStudio)AndroidStudio.closeToSofia()}");
     h.append("function setAvState(st){S.avState=st;var b=document.getElementById('avBox');if(b){b.className='avbox '+(st||'idle')}}");
 
-    // Avatar ilustrado SVG con gestos animados (estilo Sofia, 0 fotos)
     h.append("function renderTutorSvg(L){return \"<svg class='avsvg' viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'>\"+");
     h.append("\"<path d='M18 46 C18 16,82 16,82 46 L86 84 C74 92,26 92,14 84 Z' fill='\"+L.hair+\"'/>\"+");
     h.append("\"<path d='M22 96 C24 76,76 76,78 96 Z' fill='\"+L.shirt+\"'/>\"+");
@@ -891,22 +998,26 @@ public final class ImparaSuperApp {
     h.append("function render(){theme();for(var i=0;i<6;i++){var el=document.getElementById('t'+i);if(el)el.className='ntab'+(i===S.tb?' on':'')}var m=document.getElementById('main');m.scrollTop=0;");
     h.append("if(S.tb===0)rSchool(m);else if(S.tb===1)rVocab(m);else if(S.tb===2)rReal(m);else if(S.tb===3)rFolders(m);else if(S.tb===4)rOthers(m);else rTutor(m)}");
 
-    // TAB 5: TUTORAS ANIMADAS ESTILO SOFIA + GEMMA DIRECTO
-    h.append("function ensureChat(L){if(!S.ch[L.id]){S.ls[L.id]=0;S.ch[L.id]=[{u:false,ph:L.gr+' '+L.wl,tr:'Hola! Soy Prof. '+L.tn+' ('+L.nm+').',ex:'Estoy conectada al mismo motor Gemma Local que Sofia. Escribeme cualquier pregunta o toca 🎓 Siguiente Leccion para empezar tu clase en '+L.sh+'.'}]}}");
+    // TAB 5: TUTORAS ANIMADAS CON RESPUESTA INLINE (SIN SALIR NUNCA DE PARLORA 3D)
+    h.append("function ensureChat(L){if(!S.ch[L.id]){S.ls[L.id]=0;S.ch[L.id]=[{u:false,ph:L.gr+' '+L.wl,tr:'Hola! Soy Prof. '+L.tn+' ('+L.nm+').',ex:'Escribeme cualquier pregunta y te respondo aqui mismo sin salir de esta pantalla.'}]}}");
     h.append("function rTutor(m){var L=LANGS[S.li];ensureChat(L);var hist=S.ch[L.id],lsn=(S.ls[L.id]||0)+1;");
     h.append("var strip=LANGS.map(function(lg,ix){return \"<button onclick='S.li=\"+ix+\";render()' class='tchip\"+(ix===S.li?' on':'')+\"'>\"+lg.fl+' '+lg.tn+\"</button>\"}).join('');");
     h.append("var msgs=hist.map(function(it,ix){if(it.u)return \"<div class='tbub-u'>\"+esc(it.txt)+\"</div>\";");
     h.append("var sf=String(it.ph||it.tr||'').replace(/'/g,\"\\\\'\").replace(/\"/g,'&quot;');");
-    h.append("return \"<div class='tbub-a'><div class='mtop' style='margin-bottom:5px'><span style='font-size:10.5px;font-weight:900;color:var(--acc)'>\"+L.fl+' Prof. '+L.tn+' · '+L.sh+\"</span><span style='font-size:9.5px;color:#94a3b8'>Profesora IA</span></div>\"+(it.ph?\"<div style='font-size:16px;font-weight:900;color:#fff;line-height:1.3'>\"+esc(it.ph)+\"</div>\":'')+(it.tr?\"<div style='font-size:13px;font-weight:700;color:#bae6fd;margin-top:4px'>\"+esc(it.tr)+\"</div>\":'')+(it.ex?\"<div style='font-size:11.5px;color:#cbd5e1;margin-top:5px;line-height:1.45;white-space:pre-line'>\"+esc(it.ex)+\"</div>\":'')+\"<div class='tact-row'><button class='tact-btn' onclick=\\\"spk('\"+sf+\"','\"+L.tts+\"',1)\\\" title='Oir'>▶</button><button class='tact-btn' onclick=\\\"spk('\"+sf+\"','\"+L.tts+\"',0.75)\\\" title='Lento'>🐢</button><button class='tact-btn' onclick=\\\"shd('\"+sf+\"','\"+L.tts+\"')\\\" title='Shadowing'>◎</button><button class='tact-btn' onclick='explainMore(\"+ix+\")' title='Explicar'>✦</button><button class='tact-btn' onclick=\\\"svCard('\"+sf+\"')\\\" title='Flashcard'>♡</button><button class='tact-btn' onclick=\\\"cpTxt('\"+sf+\"')\\\" title='Copiar'>⧉</button><button class='tact-btn del' onclick='delMsg(\"+ix+\")' title='Borrar'>✕</button></div></div>\"}).join('');");
+    h.append("return \"<div class='tbub-a'><div class='mtop' style='margin-bottom:5px'><span style='font-size:10.5px;font-weight:900;color:var(--acc)'>\"+L.fl+' Prof. '+L.tn+' · '+L.sh+\"</span><span style='font-size:9.5px;color:#94a3b8'>\"+(it.src||'Profesora IA')+\"</span></div>\"+(it.ph?\"<div style='font-size:15.5px;font-weight:900;color:#fff;line-height:1.35;white-space:pre-line'>\"+esc(it.ph)+\"</div>\":'')+(it.tr?\"<div style='font-size:13px;font-weight:700;color:#bae6fd;margin-top:4px;white-space:pre-line'>\"+esc(it.tr)+\"</div>\":'')+(it.ex?\"<div style='font-size:11.5px;color:#cbd5e1;margin-top:5px;line-height:1.45;white-space:pre-line'>\"+esc(it.ex)+\"</div>\":'')+\"<div class='tact-row'><button class='tact-btn' onclick=\\\"spk('\"+sf+\"','\"+L.tts+\"',1)\\\" title='Oir'>▶</button><button class='tact-btn' onclick=\\\"spk('\"+sf+\"','\"+L.tts+\"',0.75)\\\" title='Lento'>🐢</button><button class='tact-btn' onclick=\\\"shd('\"+sf+\"','\"+L.tts+\"')\\\" title='Shadowing'>◎</button><button class='tact-btn' onclick='explainMore(\"+ix+\")' title='Explicar'>✦</button><button class='tact-btn' onclick=\\\"svCard('\"+sf+\"')\\\" title='Flashcard'>♡</button><button class='tact-btn' onclick=\\\"cpTxt('\"+sf+\"')\\\" title='Copiar'>⧉</button><button class='tact-btn del' onclick='delMsg(\"+ix+\")' title='Borrar'>✕</button></div></div>\"}).join('');");
     h.append("m.innerHTML=\"<div class='tstrip'>\"+strip+\"</div>\"+");
-    h.append("\"<div class='g3d thead'><div id='avBox' class='avbox \"+S.avState+\"'>\"+renderTutorSvg(L)+\"</div><div style='flex:1;min-width:0'><div style='font-size:15px;font-weight:900;color:#fff'>Prof. \"+L.tn+\" · \"+L.sh+\"</div><div style='font-size:10.5px;color:var(--acc);font-weight:700'>● Profesora activa · Leccion \"+lsn+\"/8</div><div class='tmode-row'><button onclick='S.gemmaDirect=true;render()' class='tmode-pill\"+(S.gemmaDirect?' on':'')+\"'>🧠 Gemma Directo</button><button onclick='S.gemmaDirect=false;render()' class='tmode-pill\"+(!S.gemmaDirect?' on':'')+\"'>⚡ Rapido Offline</button></div></div></div>\"+");
+    h.append("\"<div class='g3d thead'><div id='avBox' class='avbox \"+S.avState+\"'>\"+renderTutorSvg(L)+\"</div><div style='flex:1;min-width:0'><div style='font-size:15px;font-weight:900;color:#fff'>Prof. \"+L.tn+\" · \"+L.sh+\"</div><div style='font-size:10.5px;color:var(--acc);font-weight:700'>● Profesora activa · Leccion \"+lsn+\"/8</div><div class='tmode-row'><button onclick='S.gemmaDirect=true;render()' class='tmode-pill\"+(S.gemmaDirect?' on':'')+\"'>🧠 Gemma Aqui</button><button onclick='S.gemmaDirect=false;render()' class='tmode-pill\"+(!S.gemmaDirect?' on':'')+\"'>⚡ Instantaneo</button></div></div></div>\"+");
     h.append("\"<div class='tchat'>\"+msgs+\"</div>\"+");
     h.append("\"<div class='tstrip'><button onclick='nextLesson()' class='b3d pill'>🎓 Siguiente Leccion</button><button onclick=\\\"quickAsk('buenos dias')\\\" class='g3d pill'>👋 Buenos dias</button><button onclick=\\\"quickAsk('gramatica')\\\" class='g3d pill'>⏳ Gramatica</button><button onclick=\\\"quickAsk('hielo')\\\" class='g3d pill'>🍸 Bar VIP</button><button onclick=\\\"quickAsk('te amo')\\\" class='g3d pill'>❤️ Amor</button><button onclick=\\\"quickAsk('slang')\\\" class='g3d pill'>🔥 Slang</button></div>\"+");
-    h.append("\"<div class='g3d hero' style='padding:10px'><div style='display:flex;gap:7px'><input id='tInp' class='inp' placeholder='Pregunta a Prof. \"+L.tn+\" en \"+L.sh+\" o espanol...' onkeydown=\\\"if(event.key==='Enter')sendTutor()\\\"><button onclick='sendTutor()' class='b3d abtn' style='width:46px;flex-shrink:0'>➤</button></div><button onclick='askGemmaBtn()' class='g3d abtn wf' style='margin-top:8px;color:var(--acc)'>🧠 Enviar directo a Gemma Local (Prof. \"+L.tn+\")</button></div>\";");
+    h.append("\"<div class='g3d hero' style='padding:10px'><div style='display:flex;gap:7px'><input id='tInp' class='inp' placeholder='Pregunta a Prof. \"+L.tn+\" en \"+L.sh+\" o espanol...' onkeydown=\\\"if(event.key==='Enter')sendTutor()\\\"><button onclick='sendTutor()' class='b3d abtn' style='width:46px;flex-shrink:0'>➤</button></div></div>\";");
     h.append("m.scrollTop=m.scrollHeight}");
 
+    h.append("window.onGemmaReply=function(langId,idx,txt,done){var arr=S.ch[langId];if(!arr||!arr[idx])return;arr[idx].ph=txt;arr[idx].tr='';arr[idx].ex='';arr[idx].src=done?'🧠 Gemma Local':'🧠 Escribiendo...';setAvState(done?'talking':'thinking');if(done){setTimeout(function(){setAvState('idle')},1800)}if(S.tb===5&&LANGS[S.li].id===langId)render()};");
+    h.append("window.onGemmaFallback=function(langId,idx,rawJson){var arr=S.ch[langId];if(!arr||!arr[idx])return;var r=null;try{r=JSON.parse(rawJson)}catch(e){}if(r){arr[idx].ph=r.phrase||'';arr[idx].tr=r.tr||'';arr[idx].ex=r.exp||'';arr[idx].src='⚡ Motor '+langId;var L=LANGS[S.li];if(L.id===langId&&r.phrase)spk(r.phrase,L.tts,1)}setAvState('idle');if(S.tb===5&&LANGS[S.li].id===langId)render()};");
+
     h.append("function delMsg(ix){var L=LANGS[S.li];if(S.ch[L.id]){S.ch[L.id].splice(ix,1);render()}}");
-    h.append("function explainMore(ix){var L=LANGS[S.li],it=S.ch[L.id]&&S.ch[L.id][ix];if(!it)return;var q='Explica paso a paso esta frase en '+L.nm+': '+(it.ph||it.tr);if(window.AndroidStudio)AndroidStudio.askGemma(L.id,q)}");
+    h.append("function explainMore(ix){var L=LANGS[S.li],it=S.ch[L.id]&&S.ch[L.id][ix];if(!it)return;var q='Explica paso a paso esta frase en '+L.nm+': '+(it.ph||it.tr);S.ch[L.id].push({u:true,txt:'✦ Explicar mejor'});var newIdx=S.ch[L.id].length;S.ch[L.id].push({u:false,ph:'🧠 Prof. '+L.tn+' esta analizando...',tr:'',ex:'',src:'🧠 Pensando...'});setAvState('thinking');render();if(window.AndroidStudio)AndroidStudio.askGemmaInline(L.id,q,newIdx)}");
+
     h.append("function nextLesson(){var L=LANGS[S.li];ensureChat(L);var n=(S.ls[L.id]||0)%8;S.ls[L.id]=n+1;var ph='',tr='',ex='';");
     h.append("if(n===0){ph=L.gr+' '+L.wl;tr='Leccion 1: Saludos en '+L.sh;ex='Repite con ▶ y 🐢 (lento). Tip: '+L.cu[1]}");
     h.append("else if(n===1){ph=L.al;tr='Leccion 2: Abecedario y vocales';ex='Vocales: '+L.vw+'\\nSilabas: '+L.sy}");
@@ -916,17 +1027,16 @@ public final class ImparaSuperApp {
     h.append("else if(n===5){ph=L.brL[0][0];tr='Leccion 6: Bar VIP';ex=L.brL.map(function(x){return x[0]+' -> '+x[1]}).join('\\n')}");
     h.append("else if(n===6){ph=L.st[1];tr='Leccion 7: Lectura ('+L.st[0]+')';ex=L.st[2]}");
     h.append("else{ph=L.slL.map(function(x){return x[0]}).join(' · ');tr='Leccion 8: Slang real';ex=L.slL.map(function(x){return x[0]+' = '+x[1]}).join(' | ')}");
-    h.append("S.ch[L.id].push({u:false,ph:ph,tr:tr,ex:ex});addXp(10);render();spk(ph,L.tts,1)}");
+    h.append("S.ch[L.id].push({u:false,ph:ph,tr:tr,ex:ex,src:'🎓 Clase Guiada'});addXp(10);render();spk(ph,L.tts,1)}");
 
     h.append("function quickAsk(txt){var inp=document.getElementById('tInp');if(inp)inp.value=txt;sendTutor(true)}");
-    h.append("function sendTutor(forceOffline){var L=LANGS[S.li],inp=document.getElementById('tInp'),q=(inp?inp.value:'').trim();if(!q){toast('Escribe tu pregunta');return}S.lastQ=q;ensureChat(L);S.ch[L.id].push({u:true,txt:q});if(inp)inp.value='';");
-    h.append("if(S.gemmaDirect&&!forceOffline&&window.AndroidStudio){setAvState('thinking');AndroidStudio.askGemma(L.id,q);addXp(10);render();return}");
+    h.append("function sendTutor(forceFast){var L=LANGS[S.li],inp=document.getElementById('tInp'),q=(inp?inp.value:'').trim();if(!q){toast('Escribe tu pregunta');return}S.lastQ=q;ensureChat(L);S.ch[L.id].push({u:true,txt:q});if(inp)inp.value='';");
+    h.append("if(S.gemmaDirect&&!forceFast&&window.AndroidStudio){var idx=S.ch[L.id].length;S.ch[L.id].push({u:false,ph:'🧠 Prof. '+L.tn+' esta escribiendo...',tr:'',ex:'',src:'🧠 Gemma Local'});setAvState('thinking');addXp(10);render();AndroidStudio.askGemmaInline(L.id,q,idx);return}");
     h.append("var raw=window.AndroidStudio?AndroidStudio.askEngine(L.id,q):'';var res=null;try{res=JSON.parse(raw)}catch(e){}");
-    h.append("if(res){S.ch[L.id].push({u:false,ph:res.phrase||'',tr:res.tr||'',ex:res.exp||''});if(res.phrase)spk(res.phrase,L.tts,1)}");
+    h.append("if(res){S.ch[L.id].push({u:false,ph:res.phrase||'',tr:res.tr||'',ex:res.exp||'',src:'⚡ Motor '+L.id});if(res.phrase)spk(res.phrase,L.tts,1)}");
     h.append("addXp(10);render()}");
-    h.append("function askGemmaBtn(){var L=LANGS[S.li],inp=document.getElementById('tInp'),q=((inp?inp.value:'')||S.lastQ||'Ensename una frase util en '+L.nm).trim();if(window.AndroidStudio)AndroidStudio.askGemma(L.id,q)}");
 
-    // TAB 0: ESCOLAR (16 MODULOS)
+    // TAB 0: ESCOLAR
     h.append("function rSchool(m){var L=LANGS[S.li];m.innerHTML=\"<div class='g3d hero'><div class='ey'>\"+L.fl+\" CURSO ESCOLAR · 16 MODULOS</div><h1 class='h1'>\"+L.nm+\" de Cero a Avanzado</h1><p class='hp'>Arrastra el fondo 3D. Incluye matematicas, ciencias, cultura de \"+L.co+\" y examen final.</p><div class='g2' style='margin-top:10px'><button onclick=\\\"openMod('math')\\\" class='b3d abtn'>➗ Matematicas \"+L.sh+\"</button><button onclick='setTab(5)' class='g3d abtn'>🤖 Ir con Prof. \"+L.tn+\"</button></div></div><div class='g2'>\"+SMODS.map(function(x,i){var t=x[0]==='math'?'Matematicas '+L.sh:(x[0]==='cult'?'Cultura '+L.co:x[2]);return \"<button onclick=\\\"openMod('\"+x[0]+\"')\\\" class='g3d mcard'><div class='mtop'><span style='font-size:20px'>\"+x[1]+\"</span><span class='ctag'>\"+(i+1)+\"/16</span></div><div><div class='mttl'>\"+t+\"</div><div class='msub'>\"+x[3]+\"</div></div></button>\"}).join('')+\"</div>\"}");
 
     h.append("function openMod(id){var L=LANGS[S.li],tt='',cd=[];");
@@ -948,11 +1058,11 @@ public final class ImparaSuperApp {
     h.append("else{openQuiz();return}");
     h.append("addXp(15);openM('ESCOLAR · '+L.fl+' '+L.sh,tt,cd.map(function(c,i){return card(c,i)}).join(''),\"<button onclick=\\\"nextStyle();openMod('\"+id+\"')\\\" class='g3d abtn'>✦ Tarjeta</button><button onclick='closeM()' class='b3d abtn'>Listo (+15 XP)</button>\")}");
 
-    // TAB 1: VOCABULARIO (12 CARPETAS)
+    // TAB 1: VOCABULARIO
     h.append("function rVocab(m){var L=LANGS[S.li];m.innerHTML=\"<div class='g3d hero'><div class='ey'>\"+L.fl+\" VOCABULARIO · 12 CARPETAS</div><h1 class='h1'>Vocabulario en \"+L.sh+\"</h1></div><div class='g2'>\"+VCATS.map(function(c){return \"<button onclick=\\\"openVC('\"+c[0]+\"')\\\" class='g3d rcard' style='padding:10px'><div class='ric' style='width:34px;height:34px;font-size:17px'>\"+c[1]+\"</div><div style='min-width:0'><div class='mttl' style='margin:0;font-size:12px'>\"+c[2]+\"</div><div class='msub' style='color:var(--acc)'>\"+c[3].length+\" tarjetas ›</div></div></button>\"}).join('')+\"</div>\"}");
     h.append("function openVC(id){var L=LANGS[S.li],c=VCATS.filter(function(x){return x[0]===id})[0];if(!c)return;var col=S.li+1;var cd=c[3].map(function(r){return{tg:c[2],fr:r[col]||r[1],bk:r[0]}});addXp(10);openM('VOCAB · '+L.sh,c[1]+' '+c[2],cd.map(function(x,i){return card(x,i)}).join(''),\"<button onclick='closeM()' class='b3d abtn'>Cerrar</button>\")}");
 
-    // TAB 2: VIDA REAL (8 BLOQUES)
+    // TAB 2: VIDA REAL
     h.append("function rReal(m){var L=LANGS[S.li];m.innerHTML=\"<div class='g3d hero'><div class='ey'>🌎 VIDA REAL · 8 BLOQUES</div><h1 class='h1'>Bar, Companeros y Calle</h1></div><div class='stk'>\"+RBLKS.map(function(b){return \"<button onclick=\\\"openRB('\"+b[0]+\"')\\\" class='g3d rcard'><div class='ric'>\"+b[1]+\"</div><div style='flex:1;min-width:0'><div class='mttl' style='margin:0'>\"+b[2]+\"</div><div class='msub'>\"+b[3]+\"</div></div><span style='color:var(--acc);font-weight:900'>›</span></button>\"}).join('')+\"</div>\"}");
     h.append("function openRB(id){var L=LANGS[S.li],tt='',ht='';");
     h.append("if(id==='greet'){tt='Saludos';ht=[{tg:'Saludo',fr:L.gr,bk:'Hola! Como estas?'},{tg:'Bienvenida',fr:L.wl,bk:'Bienvenido!'}].map(function(c,i){return card(c,i)}).join('')}");
@@ -963,7 +1073,7 @@ public final class ImparaSuperApp {
     h.append("else{tt='Slang 8 Idiomas';ht=LANGS.map(function(lg,i){return card({tg:lg.fl+' Slang',fr:lg.slL.map(function(s){return s[0]}).join(' · '),bk:lg.slL.map(function(s){return s[0]+'='+s[1]}).join(' | ')},i,lg.tts)}).join('')}");
     h.append("addXp(15);openM('VIDA REAL · '+L.sh,tt,ht,\"<button onclick='closeM()' class='b3d abtn'>Cerrar</button>\")}");
 
-    // TAB 3: MIS CURSOS (CARPETAS + FOTOS ILUSTRADAS + TEXTOS)
+    // TAB 3: MIS CURSOS
     h.append("function rFolders(m){m.innerHTML=\"<div class='g3d hero'><div class='ey'>🗂️ CREADOR DE CURSOS CON FOTOS</div><h1 class='h1'>Tus Carpetas Personalizadas</h1><p class='hp'>Sube fotos ilustradas y pega textos para organizarlos en tarjetas 3D.</p><button onclick='openCr()' class='b3d abtn wf' style='margin-top:10px'>＋ Crear Carpeta · Fotos y Textos</button></div><div class='stk'>\"+S.fd.map(function(f,fi){return \"<div class='g3d hero' style='padding:12px'><div class='mtop' style='margin-bottom:7px'><div><div class='ey'>📁 \"+esc(f.lg)+\"</div><div class='mttl' style='margin-top:2px'>\"+esc(f.nm)+\"</div></div><button onclick='delF(\"+fi+\")' class='maud' style='color:#fda4af'>Borrar</button></div><div class='stk'>\"+f.cs.map(function(c,ci){return \"<button onclick='openCC(\"+fi+\",\"+ci+\")' class='rcard' style='background:rgba(255,255,255,.06);border:1px solid var(--bd);padding:9px 11px'><div style='flex:1'><div class='mttl' style='margin:0'>✦ \"+esc(c.tt)+\"</div><div class='msub'>\"+c.cd.length+\" tarjetas visuales</div></div><span class='b3d pill'>Abrir</span></button>\"}).join('')+\"</div></div>\"}).join('')+\"</div>\"}");
     h.append("function delF(i){S.fd.splice(i,1);saveF();render()}");
     h.append("function openCC(fi,ci){var f=S.fd[fi],c=f&&f.cs[ci];if(!c)return;openM('📁 '+f.nm,c.tt,c.cd.map(function(x,i){return card(x,i)}).join(''),\"<button onclick='closeM()' class='b3d abtn'>Cerrar</button>\")}");
@@ -971,7 +1081,7 @@ public final class ImparaSuperApp {
     h.append("function hPh(inp){Array.from(inp.files||[]).forEach(function(f){var r=new FileReader();r.onload=function(e){S.ph.push(e.target.result);var el=document.getElementById('pSt');if(el)el.innerHTML=S.ph.map(function(u){return \"<img src='\"+u+\"' class='pthm'>\"}).join('')};r.readAsDataURL(f)})}");
     h.append("function mkCourse(){var nm=(document.getElementById('iFn').value||'').trim()||'Mi Curso',rw=(document.getElementById('iTx').value||'').trim(),ps=S.ph.slice();if(!rw&&!ps.length){toast('Agrega texto o foto');return}var L=LANGS[S.li],ls=rw?rw.split(/\\r?\\n/).filter(Boolean):[],cd=[];ls.forEach(function(ln,ix){var p=ln.split(/[-:=|]/);cd.push({tg:'Modulo '+(Math.floor(ix/2)+1),fr:(p[0]||ln).trim(),bk:p.length>1?p.slice(1).join(' ').trim():L.sh,nt:'Curso personalizado',im:ps[ix]||''})});for(var i=cd.length;i<ps.length;i++)cd.push({tg:'Lamina '+(i+1),fr:'Ilustracion #'+(i+1),bk:nm,nt:'Foto ilustrada',im:ps[i]});S.fd.unshift({nm:nm,lg:L.fl+' '+L.sh,cs:[{tt:nm,sm:cd.length+' tarjetas',cd:cd}]});saveF();addXp(40);closeM();render();openCC(0,0)}");
 
-    // TAB 4: OTROS (DICCIONARIO, QUIZ, RETO)
+    // TAB 4: OTROS
     h.append("function rOthers(m){var L=LANGS[S.li],dy=L.brL[0];m.innerHTML=\"<div class='g3d hero'><div class='ey' style='color:#fde047'>✨ FRASE DEL DIA · \"+L.sh+\"</div><div class='cfr'>«\"+esc(dy[0])+\"»</div><div class='cbk'>\"+esc(dy[1])+\"</div><button onclick=\\\"spk('\"+dy[0].replace(/'/g,\"\\\\'\")+\"','\"+L.tts+\"',1)\\\" class='b3d abtn' style='margin-top:8px'>🔊 Escuchar</button></div><div class='g3d hero'><div class='ey'>📖 DICCIONARIO (\"+L.sh+\")</div><input class='inp' style='margin-top:7px' placeholder='Buscar palabra...' value='\"+esc(S.dq)+\"' oninput='S.dq=this.value;rDict()'><div id='dBox' class='stk' style='margin-top:8px'></div></div><div class='g2'><button onclick='openQuiz()' class='g3d mcard'><span style='font-size:22px'>🎮</span><div><div class='mttl'>Quiz 3D</div><div class='msub'>Gana +35 XP</div></div></button><button onclick='openCh()' class='g3d mcard'><span style='font-size:22px'>🔥</span><div><div class='mttl'>Reto Diario</div><div class='msub'>Mision +50 XP</div></div></button></div>\";rDict()}");
     h.append("function allD(){var L=LANGS[S.li],c=S.li+1,o=[];VCATS.forEach(function(k){k[3].forEach(function(r){o.push({fr:r[c]||r[1],bk:r[0],tg:k[2]})})});L.coL.forEach(function(x){o.push({fr:x[0],bk:x[1],tg:'Colores'})});L.lvL.forEach(function(x){o.push({fr:x[0],bk:x[1],tg:'Amor'})});L.slL.forEach(function(x){o.push({fr:x[0],bk:x[1],tg:'Slang'})});return o}");
     h.append("function rDict(){var b=document.getElementById('dBox');if(!b)return;var q=S.dq.trim().toLowerCase(),ls=allD().filter(function(x){return !q||x.fr.toLowerCase().indexOf(q)>=0||x.bk.toLowerCase().indexOf(q)>=0}).slice(0,5);b.innerHTML=ls.map(function(e){return \"<button onclick=\\\"spk('\"+e.fr.replace(/'/g,\"\\\\'\")+\"','',1)\\\" class='rcard' style='padding:9px;background:rgba(255,255,255,.05);border:1px solid var(--bd)'><div style='flex:1'><div class='mttl' style='margin:0'>\"+esc(e.fr)+\"</div><div class='msub'>\"+esc(e.bk)+\" · \"+esc(e.tg)+\"</div></div><span>🔊</span></button>\"}).join('')}");
