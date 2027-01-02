@@ -794,7 +794,7 @@ function goSofia(){if(BR)BR.closeToSofia();else tst('Modo Sofía / Gemma Local')
 function spkReg(txt,code){const i=S.spk.length;S.spk.push([txt,code||LANGS[S.l].id]);return i;}
 function spkAt(i){const it=S.spk[i];if(!it)return;if(BR)BR.speak(it[0],it[1]);tst('🔊 '+it[0].slice(0,28));}
 function spkSlowAt(i){const it=S.spk[i];if(!it)return;if(BR&&BR.speakSlow)BR.speakSlow(it[0],it[1]);else if(BR)BR.speak(it[0],it[1]);tst('🐢 Lento 0.75x');}
-function copyMsg(txt){try{navigator.clipboard.writeText(txt);}catch(e){}tst('⧉ Copiado');}
+function copyTut(idx){const L=LANGS[S.l],it=S.chat[L.id]&&S.chat[L.id][idx];if(!it)return;const txt=(it.phrase||'')+(it.tr?' — '+it.tr:'');try{navigator.clipboard.writeText(txt);}catch(e){}tst('⧉ Copiado');}
 function esc(x){return String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function theme(){
   const L=LANGS[S.l],r=document.documentElement.style;
@@ -876,7 +876,7 @@ function renderTutor(m){
     S.chat[L.id]=[{u:false,
       phrase:L.greet+' '+L.wel,
       tr:'¡Hola! ¿Cómo estás? ¡Bienvenido!',
-      exp:'Soy '+tn+', tu tutora de '+L.name+' (estilo Sofía).\n• Pregúntame cómo se dice cualquier frase, pídemelo explicado paso a paso o toca un tema rápido abajo.\n• Si quieres una respuesta larga de IA abierta, toca 🧠 Gemma.'}];
+      exp:'Soy '+tn+', tu tutora de '+L.name+' (estilo Sofía).\\n• Pregúntame cómo se dice cualquier frase, pídemelo explicado paso a paso o toca un tema rápido abajo.\\n• Si quieres una respuesta larga de IA abierta, toca 🧠 Gemma.'}];
   }
   const hist=S.chat[L.id];
   m.innerHTML='<div class="tchat-wrap">'
@@ -891,7 +891,6 @@ function renderTutor(m){
     +hist.map((it,idx)=>{
       if(it.u) return '<div class="tmsg-u">'+esc(it.txt)+'</div>';
       const si=spkReg(it.phrase||'',L.id);
-      const cp=esc((it.phrase||'')+' — '+(it.tr||'')).replace(/'/g,"\\'");
       return '<div class="tbub-ai">'
         +'<div class="tbub-who"><span>'+L.flag+' '+tn+' · '+L.short+'</span><span style="color:#94a3b8">Offline</span></div>'
         +(it.phrase?'<div class="tbub-phrase">'+esc(it.phrase)+'</div>':'')
@@ -901,7 +900,7 @@ function renderTutor(m){
         +'<button class="tact-btn" onclick="spkAt('+si+')" title="Oír">▶</button>'
         +'<button class="tact-btn" onclick="spkSlowAt('+si+')" title="Lento 0.75x">🐢</button>'
         +'<button class="tact-btn" onclick="explainMore('+idx+')" title="Explicar mejor">✦</button>'
-        +'<button class="tact-btn" onclick="copyMsg(\\''+cp+'\\')" title="Copiar">⧉</button>'
+        +'<button class="tact-btn" onclick="copyTut('+idx+')" title="Copiar">⧉</button>'
         +'<button class="tact-btn del" onclick="delTut('+idx+')" title="Borrar">✕</button>'
         +'</div></div>';
     }).join('')
@@ -931,18 +930,18 @@ function explainMore(idx){
   S.chat[L.id].push({u:false,
     phrase:it.phrase,
     tr:'Explicación detallada de '+tn+':',
-    exp:'1) Significado: '+(it.tr||'Frase práctica en '+L.name)+'.\n2) Cómo pronunciarlo: toca 🐢 para escucharlo lento (0.75x) y repítelo en voz alta.\n3) Gramática clave: '+L.gram[1][1]+'.\n4) Tip cultural: '+L.cult[1]});
+    exp:'1) Significado: '+(it.tr||'Frase práctica en '+L.name)+'.\\n2) Cómo pronunciarlo: toca 🐢 para escucharlo lento (0.75x) y repítelo en voz alta.\\n3) Gramática clave: '+L.gram[1][1]+'.\\n4) Tip cultural: '+L.cult[1]});
   xp(5); render();
 }
 
 function quickTut(k){
   const L=LANGS[S.l];
-  let phrase=L.bar[0][0], tr=L.bar[0][1], exp='También puedes decir:\n• '+L.bar[1][0]+' → '+L.bar[1][1]+'\n• '+L.bar[2][0]+' → '+L.bar[2][1];
-  if(k==='saludo'){phrase=L.greet+' '+L.wel;tr='¡Hola! ¿Cómo estás? ¡Bienvenido!';exp='Cómo usarlo: úsalo al recibir huéspedes o saludar compañeros.\nTip cultural: '+L.cult[1];}
-  else if(k==='gram'){phrase=L.gram[1][1];tr='Tiempos verbales en '+L.short+':';exp='• Pasado: '+L.gram[0][1]+'\n• Presente: '+L.gram[1][1]+'\n• Futuro: '+L.gram[2][1];}
-  else if(k==='love'){phrase=L.love[0][0];tr=L.love[0][1];exp='Más frases de amor/ligar:\n'+L.love.map(x=>'• '+x[0]+' → '+x[1]).join('\n');}
-  else if(k==='slang'){phrase=L.slang[0][0]+' · '+L.slang[1][0];tr=L.slang[0][1]+' / '+L.slang[1][1];exp='Slang real de '+L.ct+':\n'+L.slang.map(x=>'• '+x[0]+' = '+x[1]).join('\n');}
-  else if(k==='math'){phrase=L.math[0][1];tr='Matemáticas en '+L.short+':';exp=L.math.map(x=>'• '+x[0]+' → '+x[1]).join('\n');}
+  let phrase=L.bar[0][0], tr=L.bar[0][1], exp='También puedes decir:\\n• '+L.bar[1][0]+' → '+L.bar[1][1]+'\\n• '+L.bar[2][0]+' → '+L.bar[2][1];
+  if(k==='saludo'){phrase=L.greet+' '+L.wel;tr='¡Hola! ¿Cómo estás? ¡Bienvenido!';exp='Cómo usarlo: úsalo al recibir huéspedes o saludar compañeros.\\nTip cultural: '+L.cult[1];}
+  else if(k==='gram'){phrase=L.gram[1][1];tr='Tiempos verbales en '+L.short+':';exp='• Pasado: '+L.gram[0][1]+'\\n• Presente: '+L.gram[1][1]+'\\n• Futuro: '+L.gram[2][1];}
+  else if(k==='love'){phrase=L.love[0][0];tr=L.love[0][1];exp='Más frases de amor/ligar:\\n'+L.love.map(x=>'• '+x[0]+' → '+x[1]).join('\\n');}
+  else if(k==='slang'){phrase=L.slang[0][0]+' · '+L.slang[1][0];tr=L.slang[0][1]+' / '+L.slang[1][1];exp='Slang real de '+L.ct+':\\n'+L.slang.map(x=>'• '+x[0]+' = '+x[1]).join('\\n');}
+  else if(k==='math'){phrase=L.math[0][1];tr='Matemáticas en '+L.short+':';exp=L.math.map(x=>'• '+x[0]+' → '+x[1]).join('\\n');}
   S.chat[L.id].push({u:false,phrase,tr,exp});
   xp(5); render();
 }
@@ -965,21 +964,21 @@ function sendTut(useGemma){
     const prev=[...S.chat[L.id]].reverse().find(x=>!x.u&&x.phrase);
     const ref=prev?prev.phrase:L.greet;
     msg={phrase:ref,tr:'Te lo explico claro paso a paso:',
-      exp:'1) En '+L.name+', esta frase se usa tal cual en conversación diaria.\n2) Estructura base (Pronombres): '+L.pro.slice(0,4).map(p=>p[0]+'='+p[1]).join(', ')+'.\n3) Tiempos verbales:\n• Pasado: '+L.gram[0][1]+'\n• Presente: '+L.gram[1][1]+'\n• Futuro: '+L.gram[2][1]+'\n4) Toca 🐢 para oírla lento o 🧠 Gemma si quieres más ejemplos.'};
+      exp:'1) En '+L.name+', esta frase se usa tal cual en conversación diaria.\\n2) Estructura base (Pronombres): '+L.pro.slice(0,4).map(p=>p[0]+'='+p[1]).join(', ')+'.\\n3) Tiempos verbales:\\n• Pasado: '+L.gram[0][1]+'\\n• Presente: '+L.gram[1][1]+'\\n• Futuro: '+L.gram[2][1]+'\\n4) Toca 🐢 para oírla lento o 🧠 Gemma si quieres más ejemplos.'};
   } else if(hit){
     msg={phrase:hit.f,tr:'Significa: '+hit.b+' ('+hit.t+')',
-      exp:'Ejemplo útil en '+L.short+':\n• '+L.bar[0][0]+' ('+L.bar[0][1]+')\nToca ▶ para oírlo normal o 🐢 para oírlo despacio.'};
+      exp:'Ejemplo útil en '+L.short+':\\n• '+L.bar[0][0]+' ('+L.bar[0][1]+')\\nToca ▶ para oírlo normal o 🐢 para oírlo despacio.'};
   } else if(ql.includes('amor')||ql.includes('ligar')||ql.includes('bonit')){
-    msg={phrase:L.love[0][0],tr:L.love[0][1],exp:'Otras frases románticas:\n'+L.love.map(x=>'• '+x[0]+' → '+x[1]).join('\n')};
+    msg={phrase:L.love[0][0],tr:L.love[0][1],exp:'Otras frases románticas:\\n'+L.love.map(x=>'• '+x[0]+' → '+x[1]).join('\\n')};
   } else if(ql.includes('bar')||ql.includes('hielo')||ql.includes('bebida')||ql.includes('trago')){
-    msg={phrase:L.bar[0][0],tr:L.bar[0][1],exp:'Más frases de barra:\n• '+L.bar[1][0]+' → '+L.bar[1][1]+'\n• '+L.bar[2][0]+' → '+L.bar[2][1]};
+    msg={phrase:L.bar[0][0],tr:L.bar[0][1],exp:'Más frases de barra:\\n• '+L.bar[1][0]+' → '+L.bar[1][1]+'\\n• '+L.bar[2][0]+' → '+L.bar[2][1]};
   } else if(ql.includes('slang')||ql.includes('calle')||ql.includes('modismo')){
-    msg={phrase:L.slang[0][0]+' · '+L.slang[1][0],tr:L.slang[0][1]+' / '+L.slang[1][1],exp:L.slang.map(x=>'• '+x[0]+' = '+x[1]).join('\n')};
+    msg={phrase:L.slang[0][0]+' · '+L.slang[1][0],tr:L.slang[0][1]+' / '+L.slang[1][1],exp:L.slang.map(x=>'• '+x[0]+' = '+x[1]).join('\\n')};
   } else if(ql.includes('hola')||ql.includes('saludo')||ql.includes('buenos')){
-    msg={phrase:L.greet,tr:'¡Hola! ¿Cómo estás?',exp:'• Bienvenida: '+L.wel+'\n• Respuesta / Tip de '+L.ct+': '+L.cult[1]+'\n¿Qué quieres practicar ahora: bar, gramática, amor o slang?'};
+    msg={phrase:L.greet,tr:'¡Hola! ¿Cómo estás?',exp:'• Bienvenida: '+L.wel+'\\n• Respuesta / Tip de '+L.ct+': '+L.cult[1]+'\\n¿Qué quieres practicar ahora: bar, gramática, amor o slang?'};
   } else {
     msg={phrase:L.greet,tr:'Sobre "'+q+'" en '+L.name+':',
-      exp:'En modo offline puedo enseñarte vocabulario, bar, saludos, gramática y slang al instante.\nPara una explicación libre y completa sobre "'+q+'", toca el botón 🧠 Enviar a Gemma Local de abajo.'};
+      exp:'En modo offline puedo enseñarte vocabulario, bar, saludos, gramática y slang al instante.\\nPara una explicación libre y completa sobre "'+q+'", toca el botón 🧠 Enviar a Gemma Local de abajo.'};
   }
   S.chat[L.id].push({u:false,...msg});
   xp(10); render();
